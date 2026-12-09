@@ -1,4 +1,5 @@
 using System.IO;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -14,20 +15,25 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _focusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _collapseTimer = new() { Interval = TimeSpan.FromMilliseconds(650) };
+    private readonly DispatcherTimer _noteSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly Stopwatch _focusStopwatch = new();
     private readonly string _notePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "note.txt");
     private int _secondsRemaining = 25 * 60;
     private int _selectedMinutes = 25;
+    private int _focusStartSeconds;
     private bool _isRunning;
     private bool _isExpanded;
     private bool _isPinned;
     private bool _loadingNote;
+    private bool _noteDirty;
 
     public MainWindow()
     {
         InitializeComponent();
         _clockTimer.Tick += (_, _) => UpdateClockAndBattery();
         _focusTimer.Tick += (_, _) => TickFocusTimer();
+        _noteSaveTimer.Tick += (_, _) => SaveNoteNow();
         _collapseTimer.Tick += (_, _) =>
         {
             _collapseTimer.Stop();
@@ -41,6 +47,7 @@ public partial class MainWindow : Window
         PositionWindow(270);
         UpdateClockAndBattery();
         LoadNote();
+        NoteSaveStatusText.Text = $"Saved on this PC · {NoteInput.Text.Length}/1200 characters";
         UpdateTimerText();
         _clockTimer.Start();
     }
@@ -153,7 +160,11 @@ public partial class MainWindow : Window
         _selectedMinutes = 25;
         _secondsRemaining = 25 * 60;
         _isRunning = true;
+        _focusStartSeconds = _secondsRemaining;
+        _focusStopwatch.Restart();
         _focusTimer.Start();
+        StartPauseButton.Content = "Pause session";
+        FocusStatusText.Text = "You’ve got this. One minute at a time.";
         UpdateTimerText();
         ShowPanel(FocusPanel);
     }
@@ -166,6 +177,8 @@ public partial class MainWindow : Window
         _secondsRemaining = minutes * 60;
         _isRunning = false;
         _focusTimer.Stop();
+        _focusStopwatch.Reset();
+        _focusStartSeconds = _secondsRemaining;
         FocusStatusText.Text = "Take one thing at a time.";
         StartPauseButton.Content = "Start session";
         UpdateTimerText();
@@ -173,15 +186,25 @@ public partial class MainWindow : Window
 
     private void StartPause_Click(object sender, RoutedEventArgs e)
     {
+        if (!_isRunning && _secondsRemaining == 0)
+        {
+            _secondsRemaining = _selectedMinutes * 60;
+            UpdateTimerText();
+        }
+
         _isRunning = !_isRunning;
         if (_isRunning)
         {
+            _focusStartSeconds = _secondsRemaining;
+            _focusStopwatch.Restart();
             _focusTimer.Start();
             StartPauseButton.Content = "Pause session";
             FocusStatusText.Text = "You’ve got this. One minute at a time.";
         }
         else
         {
+            _secondsRemaining = Math.Max(0, _focusStartSeconds - (int)Math.Ceiling(_focusStopwatch.Elapsed.TotalSeconds));
+            _focusStopwatch.Stop();
             _focusTimer.Stop();
             StartPauseButton.Content = "Resume session";
             FocusStatusText.Text = "Paused. Pick it back up when you’re ready.";
@@ -191,8 +214,10 @@ public partial class MainWindow : Window
     private void ResetTimer_Click(object sender, RoutedEventArgs e)
     {
         _focusTimer.Stop();
+        _focusStopwatch.Reset();
         _isRunning = false;
         _secondsRemaining = _selectedMinutes * 60;
+        _focusStartSeconds = _secondsRemaining;
         StartPauseButton.Content = "Start session";
         FocusStatusText.Text = "Take one thing at a time.";
         UpdateTimerText();
@@ -200,12 +225,12 @@ public partial class MainWindow : Window
 
     private void TickFocusTimer()
     {
-        if (_secondsRemaining > 0)
-            _secondsRemaining--;
+        _secondsRemaining = Math.Max(0, _focusStartSeconds - (int)Math.Ceiling(_focusStopwatch.Elapsed.TotalSeconds));
         UpdateTimerText();
         if (_secondsRemaining == 0)
         {
             _focusTimer.Stop();
+            _focusStopwatch.Stop();
             _isRunning = false;
             StartPauseButton.Content = "Start again";
             FocusStatusText.Text = "Session complete. Nice work.";
@@ -218,20 +243,23 @@ public partial class MainWindow : Window
     private void UpdateClockAndBattery()
     {
         var now = DateTime.Now;
-        ClockText.Text = now.ToString("h:mm");
+        ClockText.Text = now.ToString("t");
         DateText.Text = now.ToString("ddd, MMM d");
         FullDateText.Text = now.ToString("dddd, MMMM d");
         try
         {
             var power = System.Windows.Forms.SystemInformation.PowerStatus;
-            var percent = Math.Clamp((int)Math.Round(power.BatteryLifePercent * 100), 0, 100);
-            var hasBattery = power.BatteryChargeStatus != System.Windows.Forms.BatteryChargeStatus.NoSystemBattery;
-            BatteryText.Text = hasBattery ? $"{percent}%" : "AC";
-            HomeBatteryText.Text = hasBattery ? $"{percent}%" : "AC power";
+            var hasBattery = !power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.NoSystemBattery);
+            var rawPercent = power.BatteryLifePercent;
+            int? percent = rawPercent is >= 0 and <= 1 ? (int)Math.Round(rawPercent * 100) : null;
+            BatteryText.Text = hasBattery ? (percent is null ? "—" : $"{percent}%") : "AC";
+            HomeBatteryText.Text = hasBattery ? (percent is null ? "—" : $"{percent}%") : "AC power";
             PowerStateText.Text = hasBattery
-                ? (power.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online ? "· Charging" : "· On battery")
+                ? (power.BatteryChargeStatus.HasFlag(System.Windows.Forms.BatteryChargeStatus.Charging)
+                    ? "· Charging"
+                    : power.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online ? "· Plugged in" : "· On battery")
                 : "· Plugged in";
-            BatteryProgress.Value = hasBattery ? percent : 100;
+            BatteryProgress.Value = hasBattery ? percent ?? 0 : 100;
         }
         catch
         {
@@ -266,17 +294,42 @@ public partial class MainWindow : Window
     {
         if (!_loadingNote)
         {
-            try
-            {
-                Directory.CreateDirectory(Path.GetDirectoryName(_notePath)!);
-                File.WriteAllText(_notePath, NoteInput.Text);
-            }
-            catch
-            {
-                // The note stays in the editor for this session if saving is unavailable.
-            }
+            _noteDirty = true;
+            NoteSaveStatusText.Text = $"Saving… · {NoteInput.Text.Length}/1200 characters";
+            _noteSaveTimer.Stop();
+            _noteSaveTimer.Start();
         }
         UpdateReminderPreview();
+    }
+
+    private void SaveNoteNow()
+    {
+        _noteSaveTimer.Stop();
+        if (!_noteDirty)
+            return;
+
+        var tempPath = _notePath + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_notePath)!);
+            File.WriteAllText(tempPath, NoteInput.Text);
+            File.Move(tempPath, _notePath, true);
+            _noteDirty = false;
+            NoteSaveStatusText.Text = $"Saved on this PC · {NoteInput.Text.Length}/1200 characters";
+        }
+        catch
+        {
+            NoteSaveStatusText.Text = "Couldn’t save locally · note is still open";
+        }
+    }
+
+    private void Window_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
+    {
+        _clockTimer.Stop();
+        _focusTimer.Stop();
+        _collapseTimer.Stop();
+        _focusStopwatch.Stop();
+        SaveNoteNow();
     }
 
     private void UpdateReminderPreview()
