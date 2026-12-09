@@ -10,6 +10,7 @@
         <SolidColorBrush x:Key="InkBrush" Color="{StaticResource Ink}" />
         <SolidColorBrush x:Key="PanelBrush" Color="{StaticResource Panel}" />
         <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource Muted}" />
+        <SolidColorBrush x:Key="TextBrush" Color="#F4F2FA" />
         <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource Accent}" />
         <Style x:Key="IslandButton" TargetType="Button">
             <Setter Property="Foreground" Value="#F4F2FA" />
