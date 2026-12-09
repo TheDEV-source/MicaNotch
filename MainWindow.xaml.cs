@@ -1,5 +1,6 @@
 using System.IO;
 using System.Diagnostics;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -17,6 +18,9 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _collapseTimer = new() { Interval = TimeSpan.FromMilliseconds(650) };
     private readonly DispatcherTimer _noteSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly Stopwatch _focusStopwatch = new();
+    private readonly string _settingsPath = Path.Combine(
+        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "settings.json");
+    private System.Windows.Forms.NotifyIcon? _trayIcon;
     private readonly string _notePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "note.txt");
     private int _secondsRemaining = 25 * 60;
@@ -26,7 +30,9 @@ public partial class MainWindow : Window
     private bool _isExpanded;
     private bool _isPinned;
     private bool _loadingNote;
+    private bool _loadingSettings;
     private bool _noteDirty;
+    private MicaSettings _settings = new();
 
     public MainWindow()
     {
@@ -44,12 +50,17 @@ public partial class MainWindow : Window
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        PositionWindow(270);
+        LoadSettings();
+        ApplyWindowStyle();
+        PositionWindow(GetCollapsedWidth());
         UpdateClockAndBattery();
         LoadNote();
         NoteSaveStatusText.Text = $"Saved on this PC · {NoteInput.Text.Length}/1200 characters";
         UpdateTimerText();
+        InitializeTrayIcon();
         _clockTimer.Start();
+        if (_settings.StartHiddenToTray)
+            Hide();
     }
 
     private void PositionWindow(double width)
@@ -66,46 +77,71 @@ public partial class MainWindow : Window
 
         _isExpanded = expanded;
         _collapseTimer.Stop();
-        PositionWindow(expanded ? 500 : 270);
         PinButton.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
         CloseButton.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed;
+
+        AnimateWindow(expanded);
 
         if (expanded)
         {
             ExpandedPanel.Visibility = Visibility.Visible;
-            Height = 58;
-            var grow = new DoubleAnimation(58, 398, TimeSpan.FromMilliseconds(260))
-            {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-            };
-            var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200)) { BeginTime = TimeSpan.FromMilliseconds(70) };
-            BeginAnimation(HeightProperty, grow);
-            ExpandedPanel.BeginAnimation(OpacityProperty, fade);
             Focus();
         }
-        else
+    }
+
+    private void AnimateWindow(bool expanded)
+    {
+        var fromWidth = ActualWidth > 0 ? ActualWidth : Width;
+        var fromHeight = ActualHeight > 0 ? ActualHeight : Height;
+        var fromLeft = Left;
+        var fromOpacity = ExpandedPanel.Opacity;
+
+        BeginAnimation(WidthProperty, null);
+        BeginAnimation(HeightProperty, null);
+        BeginAnimation(LeftProperty, null);
+        ExpandedPanel.BeginAnimation(OpacityProperty, null);
+
+        Width = fromWidth;
+        Height = fromHeight;
+        Left = fromLeft;
+        ExpandedPanel.Opacity = fromOpacity;
+
+        var toWidth = expanded ? 520d : GetCollapsedWidth();
+        var toHeight = expanded ? 398d : 58d;
+        var toLeft = Math.Max(0, (SystemParameters.PrimaryScreenWidth - toWidth) / 2);
+        var duration = TimeSpan.FromMilliseconds(_settings.AnimationMilliseconds * (expanded ? 1 : 0.84));
+        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+
+        BeginAnimation(WidthProperty, new DoubleAnimation(fromWidth, toWidth, duration) { EasingFunction = easing });
+        BeginAnimation(HeightProperty, new DoubleAnimation(fromHeight, toHeight, duration) { EasingFunction = easing });
+        BeginAnimation(LeftProperty, new DoubleAnimation(fromLeft, toLeft, duration) { EasingFunction = easing });
+
+        var targetOpacity = expanded ? 1d : 0d;
+        var fadeDuration = TimeSpan.FromMilliseconds(expanded ? 220 : 150);
+        var fade = new DoubleAnimation(fromOpacity, targetOpacity, fadeDuration)
         {
-            var shrink = new DoubleAnimation(398, 58, TimeSpan.FromMilliseconds(190))
+            BeginTime = expanded ? TimeSpan.FromMilliseconds(45) : TimeSpan.Zero,
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        if (!expanded)
+            fade.Completed += (_, _) =>
             {
-                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseIn }
+                if (!_isExpanded)
+                    ExpandedPanel.Visibility = Visibility.Collapsed;
             };
-            var fade = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(100));
-            BeginAnimation(HeightProperty, shrink);
-            ExpandedPanel.BeginAnimation(OpacityProperty, fade);
-            fade.Completed += (_, _) => ExpandedPanel.Visibility = Visibility.Collapsed;
-        }
+        ExpandedPanel.BeginAnimation(OpacityProperty, fade);
     }
 
     private void Window_MouseEnter(object sender, MouseEventArgs e)
     {
         _collapseTimer.Stop();
-        if (!_isExpanded)
+        if (_settings.OpenOnHover && !_isExpanded)
             SetExpanded(true);
     }
 
     private void Window_MouseLeave(object sender, MouseEventArgs e)
     {
-        if (_isExpanded && !_isPinned)
+        if (_settings.OpenOnHover && _isExpanded && !_isPinned)
             _collapseTimer.Start();
     }
 
@@ -124,7 +160,7 @@ public partial class MainWindow : Window
         _collapseTimer.Stop();
     }
 
-    private void Close_Click(object sender, RoutedEventArgs e) => Close();
+    private void HideToTray_Click(object sender, RoutedEventArgs e) => Hide();
 
     private void Window_KeyDown(object sender, KeyEventArgs e)
     {
@@ -146,6 +182,7 @@ public partial class MainWindow : Window
         TodayPanel.Visibility = Visibility.Collapsed;
         FocusPanel.Visibility = Visibility.Collapsed;
         NotesPanel.Visibility = Visibility.Collapsed;
+        SettingsPanel.Visibility = Visibility.Collapsed;
         AboutPanel.Visibility = Visibility.Collapsed;
         panel.Visibility = Visibility.Visible;
     }
@@ -153,9 +190,107 @@ public partial class MainWindow : Window
     private void TodayTab_Click(object sender, RoutedEventArgs e) => ShowPanel(TodayPanel);
     private void FocusTab_Click(object sender, RoutedEventArgs e) => ShowPanel(FocusPanel);
     private void NotesTab_Click(object sender, RoutedEventArgs e) => ShowPanel(NotesPanel);
+    private void SettingsTab_Click(object sender, RoutedEventArgs e) => ShowPanel(SettingsPanel);
     private void AboutTab_Click(object sender, RoutedEventArgs e) => ShowPanel(AboutPanel);
 
+    private void WindowStyle_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || sender is not System.Windows.Controls.RadioButton { IsChecked: true })
+            return;
+        _settings.UseNotchStyle = sender == NotchStyleOption;
+        ApplyWindowStyle();
+        if (_isExpanded)
+            AnimateWindow(true);
+        SaveSettings();
+    }
+
+    private void BehaviorSetting_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings)
+            return;
+        _settings.OpenOnHover = OpenOnHoverOption.IsChecked == true;
+        _settings.StartHiddenToTray = StartHiddenOption.IsChecked == true;
+        if (!_settings.OpenOnHover)
+            _collapseTimer.Stop();
+        SaveSettings();
+    }
+
+    private void AnimationPacing_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingSettings || AnimationPacingOption.SelectedItem is not ComboBoxItem { Tag: string tag }
+            || !int.TryParse(tag, out var milliseconds))
+            return;
+        _settings.AnimationMilliseconds = milliseconds;
+        SaveSettings();
+    }
+
+    private double GetCollapsedWidth() => _settings.UseNotchStyle ? 300d : 270d;
+
+    private void ApplyWindowStyle()
+    {
+        if (_settings.UseNotchStyle)
+        {
+            Shell.Margin = new Thickness(0);
+            Shell.CornerRadius = new CornerRadius(0, 0, 28, 28);
+            Shell.BorderThickness = new Thickness(1, 0, 1, 1);
+        }
+        else
+        {
+            Shell.Margin = new Thickness(2);
+            Shell.CornerRadius = new CornerRadius(28);
+            Shell.BorderThickness = new Thickness(1);
+        }
+    }
+
+    private void LoadSettings()
+    {
+        try
+        {
+            if (File.Exists(_settingsPath))
+                _settings = JsonSerializer.Deserialize<MicaSettings>(File.ReadAllText(_settingsPath)) ?? new MicaSettings();
+        }
+        catch
+        {
+            _settings = new MicaSettings();
+        }
+
+        _settings.AnimationMilliseconds = _settings.AnimationMilliseconds is 220 or 320 or 420
+            ? _settings.AnimationMilliseconds
+            : 420;
+        _loadingSettings = true;
+        NotchStyleOption.IsChecked = _settings.UseNotchStyle;
+        FloatingStyleOption.IsChecked = !_settings.UseNotchStyle;
+        OpenOnHoverOption.IsChecked = _settings.OpenOnHover;
+        StartHiddenOption.IsChecked = _settings.StartHiddenToTray;
+        AnimationPacingOption.SelectedIndex = _settings.AnimationMilliseconds switch
+        {
+            420 => 0,
+            320 => 1,
+            _ => 2
+        };
+        _loadingSettings = false;
+    }
+
+    private void SaveSettings()
+    {
+        var tempPath = _settingsPath + ".tmp";
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(_settingsPath)!);
+            File.WriteAllText(tempPath, JsonSerializer.Serialize(_settings, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(tempPath, _settingsPath, true);
+            SettingsStatusText.Text = "Settings saved on this PC.";
+        }
+        catch
+        {
+            SettingsStatusText.Text = "Couldn’t save settings locally.";
+        }
+    }
+
     private void QuickFocus_Click(object sender, RoutedEventArgs e)
+        => StartQuickFocus();
+
+    private void StartQuickFocus()
     {
         _selectedMinutes = 25;
         _secondsRemaining = 25 * 60;
@@ -167,6 +302,51 @@ public partial class MainWindow : Window
         FocusStatusText.Text = "You’ve got this. One minute at a time.";
         UpdateTimerText();
         ShowPanel(FocusPanel);
+    }
+
+    private void InitializeTrayIcon()
+    {
+        var menu = new System.Windows.Forms.ContextMenuStrip();
+        var showItem = new System.Windows.Forms.ToolStripMenuItem("Show Mica Notch");
+        showItem.Click += (_, _) => ShowFromTray();
+        var focusItem = new System.Windows.Forms.ToolStripMenuItem("Start 25-minute focus");
+        focusItem.Click += (_, _) =>
+        {
+            ShowFromTray();
+            StartQuickFocus();
+        };
+        var exitItem = new System.Windows.Forms.ToolStripMenuItem("Exit");
+        exitItem.Click += (_, _) => Close();
+        menu.Items.Add(showItem);
+        menu.Items.Add(focusItem);
+        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
+        menu.Items.Add(exitItem);
+
+        _trayIcon = new System.Windows.Forms.NotifyIcon
+        {
+            Icon = System.Drawing.SystemIcons.Application,
+            Text = "Mica Notch",
+            ContextMenuStrip = menu,
+            Visible = true
+        };
+        _trayIcon.MouseClick += (_, e) =>
+        {
+            if (e.Button == System.Windows.Forms.MouseButtons.Left)
+            {
+                if (IsVisible)
+                    Hide();
+                else
+                    ShowFromTray();
+            }
+        };
+    }
+
+    private void ShowFromTray()
+    {
+        if (!IsVisible)
+            Show();
+        Activate();
+        SetExpanded(true);
     }
 
     private void Duration_Click(object sender, RoutedEventArgs e)
@@ -330,6 +510,12 @@ public partial class MainWindow : Window
         _collapseTimer.Stop();
         _focusStopwatch.Stop();
         SaveNoteNow();
+        if (_trayIcon is not null)
+        {
+            _trayIcon.Visible = false;
+            _trayIcon.Dispose();
+            _trayIcon = null;
+        }
     }
 
     private void UpdateReminderPreview()
@@ -338,6 +524,14 @@ public partial class MainWindow : Window
         ReminderPreview.Text = string.IsNullOrWhiteSpace(text)
             ? "Write a note to keep it close."
             : text.Replace("\r", " ").Replace("\n", " ");
+    }
+
+    private sealed class MicaSettings
+    {
+        public bool UseNotchStyle { get; set; } = true;
+        public bool OpenOnHover { get; set; } = true;
+        public bool StartHiddenToTray { get; set; }
+        public int AnimationMilliseconds { get; set; } = 420;
     }
 }
 
