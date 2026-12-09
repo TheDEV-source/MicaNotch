@@ -1,25 +1,49 @@
 using System.IO;
 using System.Diagnostics;
+using System.Globalization;
+using System.Net.Http;
 using System.Text.Json;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Threading;
+using Microsoft.Win32;
+using Button = System.Windows.Controls.Button;
+using CheckBox = System.Windows.Controls.CheckBox;
+using Brush = System.Windows.Media.Brush;
+using Brushes = System.Windows.Media.Brushes;
+using Color = System.Windows.Media.Color;
+using Clipboard = System.Windows.Clipboard;
+using DataFormats = System.Windows.DataFormats;
+using DragDropEffects = System.Windows.DragDropEffects;
+using Application = System.Windows.Application;
+using OpenFileDialog = Microsoft.Win32.OpenFileDialog;using Forms = System.Windows.Forms;
 using MouseEventArgs = System.Windows.Input.MouseEventArgs;
 using KeyEventArgs = System.Windows.Input.KeyEventArgs;
+using DragEventArgs = System.Windows.DragEventArgs;
 
 namespace MicaNotch;
 
 public partial class MainWindow : Window
 {
+    private const int WmClipboardUpdate = 0x031D;
+    private static readonly HttpClient Http = new() { Timeout = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer _clockTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _focusTimer = new() { Interval = TimeSpan.FromSeconds(1) };
     private readonly DispatcherTimer _collapseTimer = new() { Interval = TimeSpan.FromMilliseconds(650) };
     private readonly DispatcherTimer _noteSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
+    private readonly DispatcherTimer _reminderTimer = new() { Interval = TimeSpan.FromSeconds(30) };
     private readonly Stopwatch _focusStopwatch = new();
     private readonly string _settingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "settings.json");
+    private readonly string _plannerPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "planner.json");
+    private readonly string _clipboardPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "clipboard.json");
+    private readonly string _alertsPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "alerts.json");
+    private readonly string _launchPath = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "shortcuts.json");
     private System.Windows.Forms.NotifyIcon? _trayIcon;
     private readonly string _notePath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "note.txt");
@@ -32,6 +56,15 @@ public partial class MainWindow : Window
     private bool _loadingNote;
     private bool _loadingSettings;
     private bool _noteDirty;
+    private DateTime _lastLowBatteryAlert = DateTime.MinValue;
+    private HwndSource? _windowSource;
+    private DateTime _plannerMonth = new(DateTime.Today.Year, DateTime.Today.Month, 1);
+    private DateTime _selectedPlannerDate = DateTime.Today;
+    private readonly List<PlannerEntry> _plannerEntries = new();
+    private readonly List<ClipboardEntry> _clipboardHistory = new();
+    private readonly List<AlertEntry> _alertHistory = new();
+    private readonly List<LaunchShortcut> _launchShortcuts = new();
+    private readonly HashSet<Guid> _notifiedPlannerEntries = new();
     private MicaSettings _settings = new();
 
     public MainWindow()
@@ -42,6 +75,7 @@ public partial class MainWindow : Window
         _clockTimer.Tick += (_, _) => UpdateClockAndBattery();
         _focusTimer.Tick += (_, _) => TickFocusTimer();
         _noteSaveTimer.Tick += (_, _) => SaveNoteNow();
+        _reminderTimer.Tick += (_, _) => CheckSmartAlerts();
         _collapseTimer.Tick += (_, _) =>
         {
             _collapseTimer.Stop();
@@ -56,18 +90,63 @@ public partial class MainWindow : Window
         UpdateClockAndBattery();
         LoadNote();
         NoteSaveStatusText.Text = $"Saved on this PC · {NoteInput.Text.Length}/1200 characters";
+        LoadLocalData();
+        InitializePlanner();
+        InitializeLaunchButtons();
+        RefreshClipboardList();
+        RefreshAlertsList();
+        RefreshDisplayChoice();
+        WeatherCityInput.Text = _settings.WeatherCity;
+        if (_settings.WeatherCity.Length > 0)
+            WeatherGlanceText.Text = $"Weather for {_settings.WeatherCity} · refresh in Settings";
         UpdateTimerText();
         InitializeTrayIcon();
         _clockTimer.Start();
+        _reminderTimer.Start();
         if (_settings.StartHiddenToTray)
             Hide();
     }
 
+    private void Window_SourceInitialized(object? sender, EventArgs e)
+    {
+        _windowSource = PresentationSource.FromVisual(this) as HwndSource;
+        _windowSource?.AddHook(WindowMessageHook);
+        if (_settings.CaptureClipboardText && _windowSource is not null)
+            AddClipboardFormatListener(_windowSource.Handle);
+    }
+
     private void PositionWindow(double width)
     {
+        var screen = GetTargetDisplay();
         Width = width;
-        Left = Math.Max(0, (SystemParameters.PrimaryScreenWidth - width) / 2);
-        Top = 0;
+        Left = screen.Bounds.Left + Math.Max(0, (screen.Bounds.Width - width) / 2);
+        Top = screen.Bounds.Top;
+    }
+
+    private Forms.Screen GetTargetDisplay()
+    {
+        if (_settings.DisplayDeviceName == "follow-cursor")
+            return Forms.Screen.FromPoint(Forms.Cursor.Position);
+        if (_settings.DisplayDeviceName.Length > 0 && _settings.DisplayDeviceName != "primary")
+        {
+            var selected = Forms.Screen.AllScreens.FirstOrDefault(s => s.DeviceName == _settings.DisplayDeviceName);
+            if (selected is not null) return selected;
+        }
+        return Forms.Screen.PrimaryScreen ?? Forms.Screen.AllScreens[0];
+    }
+
+    private void MoveToCurrentDisplay()
+    {
+        if (_settings.DisplayDeviceName != "follow-cursor") return;
+        var target = GetTargetDisplay();
+        var width = ActualWidth > 0 ? ActualWidth : Width;
+        var left = target.Bounds.Left + Math.Max(0, (target.Bounds.Width - width) / 2);
+        BeginAnimation(LeftProperty, new DoubleAnimation(Left, left, TimeSpan.FromMilliseconds(240))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        });
+        Top = target.Bounds.Top;
+        DisplayNameText.Text = target.Primary ? "Primary display" : target.DeviceName;
     }
 
     private void SetExpanded(bool expanded)
@@ -106,9 +185,10 @@ public partial class MainWindow : Window
         Left = fromLeft;
         ExpandedPanel.Opacity = fromOpacity;
 
-        var toWidth = expanded ? 520d : GetCollapsedWidth();
-        var toHeight = expanded ? 398d : 58d;
-        var toLeft = Math.Max(0, (SystemParameters.PrimaryScreenWidth - toWidth) / 2);
+        var toWidth = expanded ? 720d : GetCollapsedWidth();
+        var toHeight = expanded ? 600d : 58d;
+        var screen = GetTargetDisplay();
+        var toLeft = screen.Bounds.Left + Math.Max(0, (screen.Bounds.Width - toWidth) / 2);
         var duration = TimeSpan.FromMilliseconds(_settings.AnimationMilliseconds * (expanded ? 1 : 0.84));
         var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
 
@@ -135,6 +215,8 @@ public partial class MainWindow : Window
     private void Window_MouseEnter(object sender, MouseEventArgs e)
     {
         _collapseTimer.Stop();
+        if (_settings.DisplayDeviceName == "follow-cursor")
+            MoveToCurrentDisplay();
         if (_settings.OpenOnHover && !_isExpanded)
             SetExpanded(true);
     }
@@ -143,6 +225,8 @@ public partial class MainWindow : Window
     {
         if (_settings.OpenOnHover && _isExpanded && !_isPinned)
             _collapseTimer.Start();
+        if (_settings.DisplayDeviceName == "follow-cursor")
+            MoveToCurrentDisplay();
     }
 
     private void TopBar_Click(object sender, MouseButtonEventArgs e)
@@ -175,12 +259,37 @@ public partial class MainWindow : Window
             Close();
             e.Handled = true;
         }
+        else if (Keyboard.Modifiers == ModifierKeys.Alt)
+        {
+            var key = e.Key == Key.System ? e.SystemKey : e.Key;
+            var panel = key switch
+            {
+                Key.M => MediaPanel,
+                Key.P => PlannerPanel,
+                Key.F => FocusPanel,
+                Key.N => NotesPanel,
+                Key.T => TodayPanel,
+                _ => null
+            };
+            if (panel is not null)
+            {
+                SetExpanded(true);
+                ShowPanel(panel);
+                e.Handled = true;
+            }
+        }
     }
 
     private void ShowPanel(Grid panel)
     {
         TodayPanel.Visibility = Visibility.Collapsed;
+        MediaPanel.Visibility = Visibility.Collapsed;
+        PlannerPanel.Visibility = Visibility.Collapsed;
         FocusPanel.Visibility = Visibility.Collapsed;
+        ControlsPanel.Visibility = Visibility.Collapsed;
+        ClipboardPanel.Visibility = Visibility.Collapsed;
+        LaunchPanel.Visibility = Visibility.Collapsed;
+        AlertsPanel.Visibility = Visibility.Collapsed;
         NotesPanel.Visibility = Visibility.Collapsed;
         SettingsPanel.Visibility = Visibility.Collapsed;
         AboutPanel.Visibility = Visibility.Collapsed;
@@ -188,10 +297,383 @@ public partial class MainWindow : Window
     }
 
     private void TodayTab_Click(object sender, RoutedEventArgs e) => ShowPanel(TodayPanel);
+    private void MediaTab_Click(object sender, RoutedEventArgs e) => ShowPanel(MediaPanel);
+    private void PlannerTab_Click(object sender, RoutedEventArgs e)
+    {
+        InitializePlanner();
+        ShowPanel(PlannerPanel);
+    }
     private void FocusTab_Click(object sender, RoutedEventArgs e) => ShowPanel(FocusPanel);
     private void NotesTab_Click(object sender, RoutedEventArgs e) => ShowPanel(NotesPanel);
+    private void ControlsTab_Click(object sender, RoutedEventArgs e) => ShowPanel(ControlsPanel);
+    private void ClipboardTab_Click(object sender, RoutedEventArgs e) => ShowPanel(ClipboardPanel);
+    private void LaunchTab_Click(object sender, RoutedEventArgs e) => ShowPanel(LaunchPanel);
+    private void AlertsTab_Click(object sender, RoutedEventArgs e) => ShowPanel(AlertsPanel);
     private void SettingsTab_Click(object sender, RoutedEventArgs e) => ShowPanel(SettingsPanel);
     private void AboutTab_Click(object sender, RoutedEventArgs e) => ShowPanel(AboutPanel);
+
+    private void TopBar_MouseWheel(object sender, MouseWheelEventArgs e)
+    {
+        if (!_isExpanded)
+            return;
+        var modes = new[] { TodayPanel, MediaPanel, PlannerPanel, FocusPanel, NotesPanel,
+            ControlsPanel, ClipboardPanel, LaunchPanel, AlertsPanel, SettingsPanel };
+        var current = Array.FindIndex(modes, p => p.Visibility == Visibility.Visible);
+        if (current < 0) current = 0;
+        var next = (current + (e.Delta < 0 ? 1 : modes.Length - 1)) % modes.Length;
+        ShowPanel(modes[next]);
+        e.Handled = true;
+    }
+
+    private void LoadLocalData()
+    {
+        _plannerEntries.Clear();
+        _plannerEntries.AddRange(ReadJson(_plannerPath, new List<PlannerEntry>()));
+        _clipboardHistory.Clear();
+        if (_settings.CaptureClipboardText)
+            _clipboardHistory.AddRange(ReadJson(_clipboardPath, new List<ClipboardEntry>()));
+        _alertHistory.Clear();
+        _alertHistory.AddRange(ReadJson(_alertsPath, new List<AlertEntry>()));
+        _launchShortcuts.Clear();
+        _launchShortcuts.AddRange(ReadJson(_launchPath, new List<LaunchShortcut>()));
+    }
+
+    private static T ReadJson<T>(string path, T fallback)
+    {
+        try { return File.Exists(path) ? JsonSerializer.Deserialize<T>(File.ReadAllText(path)) ?? fallback : fallback; }
+        catch { return fallback; }
+    }
+
+    private static void WriteJson<T>(string path, T value)
+    {
+        try
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            var temp = path + ".tmp";
+            File.WriteAllText(temp, JsonSerializer.Serialize(value, new JsonSerializerOptions { WriteIndented = true }));
+            File.Move(temp, path, true);
+        }
+        catch { }
+    }
+
+    private void InitializePlanner()
+    {
+        if (_plannerEntries.Count == 0)
+            _selectedPlannerDate = DateTime.Today;
+        PlannerDueDatePicker.SelectedDate ??= _selectedPlannerDate;
+        RefreshPlanner();
+    }
+
+    private void RefreshPlanner()
+    {
+        if (PlannerMonthText is null) return;
+        PlannerMonthText.Text = _plannerMonth.ToString("MMMM yyyy", CultureInfo.CurrentCulture);
+        CalendarDaysGrid.Children.Clear();
+        var offset = ((int)_plannerMonth.DayOfWeek + 6) % 7;
+        var firstCell = _plannerMonth.AddDays(-offset);
+        for (var i = 0; i < 42; i++)
+        {
+            var date = firstCell.AddDays(i);
+            var dayEntries = _plannerEntries.Count(t => t.DueAt?.Date == date.Date && !t.IsComplete);
+            var button = new Button
+            {
+                Content = dayEntries > 0 ? $"{date.Day} ·" : date.Day.ToString(CultureInfo.InvariantCulture),
+                Style = (Style)FindResource("TabButton"),
+                Padding = new Thickness(2, 4, 2, 4),
+                FontSize = 11,
+                Opacity = date.Month == _plannerMonth.Month ? 1 : 0.35,
+                Background = date.Date == _selectedPlannerDate.Date ? (Brush)FindResource("AccentBrush") : Brushes.Transparent,
+                ToolTip = dayEntries == 0 ? date.ToString("D") : $"{date:D} · {dayEntries} item(s)"
+            };
+            button.Click += (_, _) =>
+            {
+                _selectedPlannerDate = date.Date;
+                PlannerDueDatePicker.SelectedDate = _selectedPlannerDate;
+                RefreshPlanner();
+            };
+            CalendarDaysGrid.Children.Add(button);
+        }
+
+        SelectedDateText.Text = _selectedPlannerDate.ToString("dddd, MMMM d", CultureInfo.CurrentCulture);
+        PlannerDayHeadingText.Text = _selectedPlannerDate.Date == DateTime.Today
+            ? "Today's plans"
+            : $"Plans for {_selectedPlannerDate:MMM d}";
+        PlannerItemsPanel.Items.Clear();
+        var dayItems = _plannerEntries.Where(t => t.DueAt?.Date == _selectedPlannerDate.Date)
+            .OrderBy(t => t.DueAt).ThenBy(t => t.Title).ToList();
+        if (dayItems.Count == 0)
+        {
+            PlannerItemsPanel.Items.Add(new TextBlock { Text = "Nothing planned for this day.", Foreground = (Brush)FindResource("MutedBrush"), Margin = new Thickness(2, 8, 0, 0) });
+        }
+        foreach (var entry in dayItems)
+        {
+            var row = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 3, 0, 3) };
+            var remove = new Button { Content = "×", Style = (Style)FindResource("TabButton"), Tag = entry.Id, Padding = new Thickness(8, 4, 8, 4) };
+            remove.Click += (_, _) => { _plannerEntries.RemoveAll(t => t.Id == entry.Id); SavePlanner(); RefreshPlanner(); };
+            DockPanel.SetDock(remove, Dock.Right);
+            row.Children.Add(remove);
+            if (!string.IsNullOrWhiteSpace(entry.Link))
+            {
+                var open = new Button { Content = "↗", Style = (Style)FindResource("TabButton"), Tag = entry.Link, Padding = new Thickness(8, 4, 8, 4), ToolTip = "Open captured item" };
+                open.Click += (_, _) => OpenShortcut(entry.Link, entry.Title);
+                DockPanel.SetDock(open, Dock.Right);
+                row.Children.Add(open);
+            }
+            var check = new CheckBox
+            {
+                Content = $"{entry.DueAt: h:mm tt}  {entry.Title}",
+                IsChecked = entry.IsComplete,
+                Foreground = (Brush)FindResource("TextBrush"),
+                VerticalAlignment = VerticalAlignment.Center,
+                ToolTip = entry.Title
+            };
+            check.Checked += (_, _) => { entry.IsComplete = true; SavePlanner(); RefreshPlanner(); };
+            check.Unchecked += (_, _) => { entry.IsComplete = false; entry.Notified = false; SavePlanner(); RefreshPlanner(); };
+            row.Children.Add(check);
+            PlannerItemsPanel.Items.Add(new Border { Background = (Brush)FindResource("PanelBrush"), CornerRadius = new CornerRadius(10), Padding = new Thickness(9, 5, 6, 5), Child = row });
+        }
+        UpdateNextPlannerItem();
+    }
+
+    private void SavePlanner() => WriteJson(_plannerPath, _plannerEntries);
+
+    private void UpdateNextPlannerItem()
+    {
+        var next = _plannerEntries.Where(t => !t.IsComplete && t.DueAt >= DateTime.Today)
+            .OrderBy(t => t.DueAt).FirstOrDefault();
+        NextPlannerItemText.Text = next is null ? "No upcoming tasks yet."
+            : $"Next: {next.Title} · {next.DueAt:ddd h:mm tt}";
+    }
+
+    private void PreviousMonth_Click(object sender, RoutedEventArgs e)
+    {
+        _plannerMonth = _plannerMonth.AddMonths(-1);
+        RefreshPlanner();
+    }
+
+    private void NextMonth_Click(object sender, RoutedEventArgs e)
+    {
+        _plannerMonth = _plannerMonth.AddMonths(1);
+        RefreshPlanner();
+    }
+
+    private void AddPlannerItem_Click(object sender, RoutedEventArgs e)
+    {
+        var title = PlannerTitleInput.Text.Trim();
+        if (title.Length == 0) return;
+        var date = (PlannerDueDatePicker.SelectedDate ?? _selectedPlannerDate).Date;
+        var time = TimeSpan.FromHours(9);
+        if (!string.IsNullOrWhiteSpace(PlannerDueTimeInput.Text) &&
+            DateTime.TryParse(PlannerDueTimeInput.Text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var parsed))
+            time = parsed.TimeOfDay;
+        _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = title, DueAt = date + time });
+        _plannerMonth = new DateTime(date.Year, date.Month, 1);
+        _selectedPlannerDate = date;
+        PlannerTitleInput.Clear();
+        PlannerDueTimeInput.Clear();
+        SavePlanner();
+        RefreshPlanner();
+        AddAlert("Added to planner", title);
+    }
+
+    private void ImportCalendar_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new OpenFileDialog { Filter = "Calendar files (*.ics)|*.ics|All files (*.*)|*.*", Title = "Import a calendar file" };
+        if (dialog.ShowDialog() != true) return;
+        try
+        {
+            var summary = "Imported event";
+            DateTime? due = null;
+            var added = 0;
+            foreach (var line in File.ReadLines(dialog.FileName))
+            {
+                if (line.StartsWith("SUMMARY:", StringComparison.OrdinalIgnoreCase))
+                    summary = line[8..].Replace("\\,", ",").Replace("\\n", " ");
+                else if (line.StartsWith("DTSTART", StringComparison.OrdinalIgnoreCase) && line.Contains(':'))
+                {
+                    var value = line[(line.IndexOf(':') + 1)..].Trim();
+                    var formats = new[] { "yyyyMMdd'T'HHmmss'Z'", "yyyyMMdd'T'HHmmss", "yyyyMMdd" };
+                    if (DateTime.TryParseExact(value, formats, CultureInfo.InvariantCulture,
+                        DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)) due = parsed.ToLocalTime();
+                }
+                else if (line.Equals("END:VEVENT", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (due.HasValue)
+                    {
+                        _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = summary, DueAt = due.Value });
+                        added++;
+                    }
+                    summary = "Imported event";
+                    due = null;
+                }
+            }
+            SavePlanner();
+            RefreshPlanner();
+            AddAlert("Calendar imported", $"Added {added} event(s) from the selected file.");
+        }
+        catch (Exception ex)
+        {
+            AddAlert("Calendar import failed", ex.Message);
+        }
+    }
+
+    private void CheckSmartAlerts()
+    {
+        var now = DateTime.Now;
+        foreach (var entry in _plannerEntries.Where(t => !t.IsComplete && !t.Notified && t.DueAt.HasValue && t.DueAt.Value <= now))
+        {
+            entry.Notified = true;
+            AddAlert("Task due", entry.Title);
+        }
+        SavePlanner();
+    }
+
+    private void AddAlert(string title, string message)
+    {
+        _alertHistory.Insert(0, new AlertEntry { Title = title, Message = message, Time = DateTime.Now });
+        if (_alertHistory.Count > 30) _alertHistory.RemoveRange(30, _alertHistory.Count - 30);
+        WriteJson(_alertsPath, _alertHistory);
+        RefreshAlertsList();
+        if (!IsQuietHours() && _trayIcon is not null)
+        {
+            var text = _settings.ShowNotificationContents ? message : "Open Mica Notch to view details.";
+            _trayIcon.ShowBalloonTip(3500, title, text, Forms.ToolTipIcon.Info);
+        }
+    }
+
+    private bool IsQuietHours()
+    {
+        if (!_settings.QuietHours) return false;
+        var time = DateTime.Now.TimeOfDay;
+        return time >= TimeSpan.FromHours(22) || time < TimeSpan.FromHours(7);
+    }
+
+    private void RefreshAlertsList()
+    {
+        if (AlertsItemsPanel is null) return;
+        AlertsItemsPanel.Items.Clear();
+        foreach (var item in _alertHistory)
+        {
+            var details = new StackPanel();
+            details.Children.Add(new TextBlock { Text = item.Title, Foreground = (Brush)FindResource("TextBrush"), FontWeight = FontWeights.SemiBold });
+            details.Children.Add(new TextBlock { Text = _settings.ShowNotificationContents ? item.Message : "Details hidden by settings.", Foreground = (Brush)FindResource("MutedBrush"), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 3, 0, 0) });
+            details.Children.Add(new TextBlock { Text = item.Time.ToString("t"), Foreground = (Brush)FindResource("MutedBrush"), FontSize = 10, Margin = new Thickness(0, 4, 0, 0) });
+            AlertsItemsPanel.Items.Add(new Border { Background = (Brush)FindResource("PanelBrush"), CornerRadius = new CornerRadius(12), Padding = new Thickness(12), Margin = new Thickness(0, 2, 0, 6), Child = details });
+        }
+        if (_alertHistory.Count == 0)
+            AlertsItemsPanel.Items.Add(new TextBlock { Text = "No alerts yet. Timer and due-task alerts appear here.", Foreground = (Brush)FindResource("MutedBrush"), Margin = new Thickness(3, 8, 0, 0) });
+    }
+
+    private void ClearAlerts_Click(object sender, RoutedEventArgs e)
+    {
+        _alertHistory.Clear();
+        WriteJson(_alertsPath, _alertHistory);
+        RefreshAlertsList();
+    }
+
+    private void RefreshClipboardList()
+    {
+        if (ClipboardItemsPanel is null) return;
+        ClipboardItemsPanel.Items.Clear();
+        var query = ClipboardSearchInput?.Text?.Trim() ?? string.Empty;
+        foreach (var item in _clipboardHistory.OrderByDescending(c => c.Pinned).ThenByDescending(c => c.CopiedAt)
+                     .Where(entry => entry.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase)))
+        {
+            var row = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 3, 0, 3) };
+            var copy = new Button { Content = "Copy", Style = (Style)FindResource("IslandButton"), Tag = item.Text, Padding = new Thickness(10, 5, 10, 5) };
+            copy.Click += (_, _) => { try { Clipboard.SetText(item.Text); ClipboardStatusText.Text = "Copied to clipboard."; } catch { } };
+            DockPanel.SetDock(copy, Dock.Right);
+            row.Children.Add(copy);
+            var pin = new Button { Content = item.Pinned ? "Pinned" : "Pin", Style = (Style)FindResource("TabButton"), Tag = item, Padding = new Thickness(8, 4, 8, 4) };
+            pin.Click += (_, _) => { item.Pinned = !item.Pinned; WriteJson(_clipboardPath, _clipboardHistory); RefreshClipboardList(); };
+            DockPanel.SetDock(pin, Dock.Right);
+            row.Children.Add(pin);
+            row.Children.Add(new TextBlock { Text = item.Text.Replace("\r", " ").Replace("\n", " "), Foreground = (Brush)FindResource("TextBrush"), TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center, ToolTip = item.Text, Margin = new Thickness(5) });
+            ClipboardItemsPanel.Items.Add(new Border { Background = (Brush)FindResource("PanelBrush"), CornerRadius = new CornerRadius(10), Padding = new Thickness(7), Child = row });
+        }
+        ClipboardStatusText.Text = _settings.CaptureClipboardText ? $"Local history · {_clipboardHistory.Count} item(s)" : "Clipboard capture is off.";
+    }
+
+    private void ClipboardSearch_TextChanged(object sender, TextChangedEventArgs e) => RefreshClipboardList();
+
+    private void CaptureClipboardText()
+    {
+        if (!_settings.CaptureClipboardText) return;
+        try
+        {
+            if (!Clipboard.ContainsText()) return;
+            var value = Clipboard.GetText().Trim();
+            if (value.Length == 0 || value.Length > 1200) return;
+            var pinned = _clipboardHistory.FirstOrDefault(c => c.Text == value)?.Pinned ?? false;
+            _clipboardHistory.RemoveAll(c => c.Text == value);
+            _clipboardHistory.Insert(0, new ClipboardEntry { Text = value, Pinned = pinned, CopiedAt = DateTime.Now });
+            while (_clipboardHistory.Count > 30)
+            {
+                var lastUnpinned = _clipboardHistory.FindLastIndex(c => !c.Pinned);
+                if (lastUnpinned < 0) break;
+                _clipboardHistory.RemoveAt(lastUnpinned);
+            }
+            WriteJson(_clipboardPath, _clipboardHistory);
+            RefreshClipboardList();
+        }
+        catch { }
+    }
+
+    private void ClearClipboard_Click(object sender, RoutedEventArgs e)
+    {
+        _clipboardHistory.Clear();
+        WriteJson(_clipboardPath, new List<ClipboardEntry>());
+        RefreshClipboardList();
+    }
+
+    private IntPtr WindowMessageHook(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (message == WmClipboardUpdate && _settings.CaptureClipboardText)
+            Dispatcher.BeginInvoke(CaptureClipboardText);
+        return IntPtr.Zero;
+    }
+
+    private void Window_DragOver(object sender, DragEventArgs e)
+    {
+        e.Effects = e.Data.GetDataPresent(DataFormats.FileDrop) || e.Data.GetDataPresent(DataFormats.UnicodeText) || e.Data.GetDataPresent(DataFormats.Text)
+            ? DragDropEffects.Copy : DragDropEffects.None;
+        e.Handled = true;
+    }
+
+    private void Window_Drop(object sender, DragEventArgs e)
+    {
+        var captured = 0;
+        if (e.Data.GetData(DataFormats.FileDrop) is string[] files)
+        {
+            foreach (var file in files.Take(10))
+            {
+                var info = new FileInfo(file);
+                _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = $"Review {info.Name}", DueAt = DateTime.Today.AddHours(9), Link = file });
+                captured++;
+            }
+            SavePlanner();
+            RefreshPlanner();
+        }
+        else if ((e.Data.GetData(DataFormats.UnicodeText) as string ?? e.Data.GetData(DataFormats.Text) as string) is string text)
+        {
+            text = text.Trim();
+            if (text.Length > 0)
+            {
+                var title = text.Replace("\r", " ").Replace("\n", " ");
+                if (title.Length > 100) title = title[..100] + "…";
+                _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = title, DueAt = DateTime.Today.AddHours(9), Link = text.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? text : null });
+                SavePlanner();
+                RefreshPlanner();
+                captured++;
+            }
+        }
+        if (captured > 0)
+        {
+            DropCaptureStatusText.Text = $"Captured {captured} item(s) to Planner.";
+            AddAlert("Captured to Planner", $"Added {captured} item(s) from a drop.");
+        }
+        e.Handled = true;
+    }
 
     private void WindowStyle_Changed(object sender, RoutedEventArgs e)
     {
@@ -210,8 +692,16 @@ public partial class MainWindow : Window
             return;
         _settings.OpenOnHover = OpenOnHoverOption.IsChecked == true;
         _settings.StartHiddenToTray = StartHiddenOption.IsChecked == true;
+        _settings.LaunchAtStartup = LaunchAtStartupOption.IsChecked == true;
+        _settings.ShowNotificationContents = ShowNotificationContentsOption.IsChecked == true;
+        _settings.QuietHours = QuietHoursOption.IsChecked == true;
+        var wasCapturingClipboard = _settings.CaptureClipboardText;
+        _settings.CaptureClipboardText = CaptureClipboardOption.IsChecked == true;
         if (!_settings.OpenOnHover)
             _collapseTimer.Stop();
+        UpdateClipboardCapture(wasCapturingClipboard, _settings.CaptureClipboardText);
+        SetLaunchAtStartup(_settings.LaunchAtStartup);
+        RefreshAlertsList();
         SaveSettings();
     }
 
@@ -222,6 +712,128 @@ public partial class MainWindow : Window
             return;
         _settings.AnimationMilliseconds = milliseconds;
         SaveSettings();
+    }
+
+    private void Accent_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingSettings || AccentOption.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        _settings.AccentName = tag;
+        ApplyAccent();
+        SaveSettings();
+    }
+
+    private void Display_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (_loadingSettings || DisplayOption.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
+        _settings.DisplayDeviceName = tag;
+        var screen = GetTargetDisplay();
+        PositionWindow(_isExpanded ? 720 : GetCollapsedWidth());
+        DisplayNameText.Text = tag == "follow-cursor" ? "Follow cursor display" : (screen.Primary ? "Primary display" : screen.DeviceName);
+        SaveSettings();
+    }
+
+    private void RefreshDisplayChoice()
+    {
+        _loadingSettings = true;
+        DisplayOption.Items.Clear();
+        DisplayOption.Items.Add(new ComboBoxItem { Content = "Follow cursor", Tag = "follow-cursor" });
+        foreach (var screen in Forms.Screen.AllScreens)
+            DisplayOption.Items.Add(new ComboBoxItem { Content = screen.Primary ? "Primary display" : screen.DeviceName, Tag = screen.Primary ? "primary" : screen.DeviceName });
+        var choice = DisplayOption.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == _settings.DisplayDeviceName)
+            ?? DisplayOption.Items.OfType<ComboBoxItem>().FirstOrDefault(i => (string)i.Tag == "primary");
+        DisplayOption.SelectedItem = choice;
+        _loadingSettings = false;
+        var target = GetTargetDisplay();
+        DisplayNameText.Text = _settings.DisplayDeviceName == "follow-cursor" ? "Follow cursor display" : target.Primary ? "Primary display" : target.DeviceName;
+    }
+
+    private void ModeVisibility_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings || sender is not CheckBox { Tag: string mode } check) return;
+        if (check.IsChecked == true) _settings.HiddenModes.Remove(mode);
+        else _settings.HiddenModes.Add(mode);
+        ApplyModeLayout();
+        SaveSettings();
+    }
+
+    private void MoveModeEarlier_Click(object sender, RoutedEventArgs e) => MoveSelectedMode(-1);
+    private void MoveModeLater_Click(object sender, RoutedEventArgs e) => MoveSelectedMode(1);
+
+    private void MoveSelectedMode(int direction)
+    {
+        var index = ModeOrderList.SelectedIndex;
+        var target = index + direction;
+        if (index < 0 || target < 0 || target >= _settings.ModeOrder.Count) return;
+        (_settings.ModeOrder[index], _settings.ModeOrder[target]) = (_settings.ModeOrder[target], _settings.ModeOrder[index]);
+        ModeOrderList.Items.Clear();
+        foreach (var mode in _settings.ModeOrder) ModeOrderList.Items.Add(mode);
+        ModeOrderList.SelectedIndex = target;
+        ApplyModeLayout();
+        SaveSettings();
+    }
+
+    private void ApplyModeLayout()
+    {
+        var map = new Dictionary<string, Button>
+        {
+            ["Today"] = TodayNavButton, ["Media"] = MediaNavButton, ["Planner"] = PlannerNavButton,
+            ["Focus"] = FocusNavButton, ["Notes"] = NotesNavButton, ["Controls"] = ControlsNavButton,
+            ["Clipboard"] = ClipboardNavButton, ["Launch"] = LaunchNavButton, ["Alerts"] = AlertsNavButton,
+            ["Settings"] = SettingsNavButton
+        };
+        ModeTabGrid.Children.Clear();
+        var all = new[] { "Today", "Media", "Planner", "Focus", "Notes", "Controls", "Clipboard", "Launch", "Alerts", "Settings" };
+        foreach (var name in _settings.ModeOrder.Concat(all).Distinct().Where(map.ContainsKey))
+        {
+            var button = map[name];
+            button.Visibility = _settings.HiddenModes.Contains(name) ? Visibility.Collapsed : Visibility.Visible;
+            ModeTabGrid.Children.Add(button);
+        }
+    }
+
+    private void UpdateClipboardCapture(bool wasEnabled, bool isEnabled)
+    {
+        if (wasEnabled == isEnabled) return;
+        if (isEnabled && _windowSource is not null)
+            AddClipboardFormatListener(_windowSource.Handle);
+        else if (!isEnabled)
+        {
+            if (_windowSource is not null) RemoveClipboardFormatListener(_windowSource.Handle);
+            _clipboardHistory.Clear();
+            WriteJson(_clipboardPath, new List<ClipboardEntry>());
+        }
+        RefreshClipboardList();
+    }
+
+    private void SetLaunchAtStartup(bool enabled)
+    {
+        try
+        {
+            using var key = Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run", writable: true);
+            if (key is null) return;
+            if (enabled)
+                key.SetValue("MicaNotch", $"\"{Environment.ProcessPath}\"");
+            else
+                key.DeleteValue("MicaNotch", throwOnMissingValue: false);
+        }
+        catch
+        {
+            SettingsStatusText.Text = "Couldn’t change the Windows sign-in setting.";
+        }
+    }
+
+    private void ApplyAccent()
+    {
+        var color = _settings.AccentName switch
+        {
+            "Blue" => Color.FromRgb(120, 180, 255),
+            "Mint" => Color.FromRgb(120, 225, 190),
+            "Rose" => Color.FromRgb(245, 145, 185),
+            _ => Color.FromRgb(184, 166, 255)
+        };
+        Application.Current.Resources["Accent"] = color;
+        Application.Current.Resources["AccentBrush"] = new SolidColorBrush(color);
+        AccentIndicator.Background = new SolidColorBrush(color);
     }
 
     private double GetCollapsedWidth() => _settings.UseNotchStyle ? 300d : 270d;
@@ -258,16 +870,37 @@ public partial class MainWindow : Window
             ? _settings.AnimationMilliseconds
             : 420;
         _loadingSettings = true;
+        if (_settings.ModeOrder is null || _settings.ModeOrder.Count == 0)
+            _settings.ModeOrder = new List<string> { "Today", "Media", "Planner", "Focus", "Notes", "Controls", "Clipboard", "Launch", "Alerts", "Settings" };
+        _settings.HiddenModes ??= new List<string>();
+        _settings.DisplayDeviceName ??= "primary";
+        _settings.AccentName ??= "Violet";
+        _settings.WeatherCity ??= string.Empty;
         NotchStyleOption.IsChecked = _settings.UseNotchStyle;
         FloatingStyleOption.IsChecked = !_settings.UseNotchStyle;
         OpenOnHoverOption.IsChecked = _settings.OpenOnHover;
         StartHiddenOption.IsChecked = _settings.StartHiddenToTray;
+        LaunchAtStartupOption.IsChecked = _settings.LaunchAtStartup;
+        CaptureClipboardOption.IsChecked = _settings.CaptureClipboardText;
+        ShowNotificationContentsOption.IsChecked = _settings.ShowNotificationContents;
+        QuietHoursOption.IsChecked = _settings.QuietHours;
         AnimationPacingOption.SelectedIndex = _settings.AnimationMilliseconds switch
         {
             420 => 0,
             320 => 1,
             _ => 2
         };
+        AccentOption.SelectedIndex = _settings.AccentName switch { "Blue" => 1, "Mint" => 2, "Rose" => 3, _ => 0 };
+        MediaModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Media");
+        PlannerModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Planner");
+        ControlsModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Controls");
+        ClipboardModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Clipboard");
+        LaunchModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Launch");
+        AlertsModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Alerts");
+        ModeOrderList.Items.Clear();
+        foreach (var mode in _settings.ModeOrder) ModeOrderList.Items.Add(mode);
+        ApplyModeLayout();
+        ApplyAccent();
         _loadingSettings = false;
     }
 
@@ -303,6 +936,140 @@ public partial class MainWindow : Window
         UpdateTimerText();
         ShowPanel(FocusPanel);
     }
+
+    private void MediaTransport_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string action }) return;
+        var key = action switch { "Previous" => (byte)0xB1, "Next" => (byte)0xB0, _ => (byte)0xB3 };
+        keybd_event(key, 0, 0, UIntPtr.Zero);
+        keybd_event(key, 0, 2, UIntPtr.Zero);
+        MediaSessionStatusText.Text = "Windows media command sent. Track details depend on player support.";
+        AddAlert("Media control", action == "PlayPause" ? "Play/pause sent to the active media app." : $"{action} track sent to the active media app.");
+    }
+
+    private void SystemControl_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string action }) return;
+        var key = action switch { "VolumeDown" => (byte)0xAE, "VolumeUp" => (byte)0xAF, "Mute" => (byte)0xAD, _ => (byte)0 };
+        if (key != 0)
+        {
+            keybd_event(key, 0, 0, UIntPtr.Zero);
+            keybd_event(key, 0, 2, UIntPtr.Zero);
+            ControlStatusText.Text = action switch { "Mute" => "Mute toggled.", "VolumeUp" => "Volume raised.", _ => "Volume lowered." };
+            return;
+        }
+        var uri = action switch
+        {
+            "Display" => "ms-settings:display",
+            "Wifi" => "ms-settings:network-wifi",
+            "Bluetooth" => "ms-settings:bluetooth",
+            "Notifications" => "ms-settings:notifications",
+            _ => "ms-settings:"
+        };
+        try { Process.Start(new ProcessStartInfo("explorer.exe", uri) { UseShellExecute = true }); }
+        catch { ControlStatusText.Text = "Windows Settings could not be opened."; }
+    }
+
+    private void InitializeLaunchButtons()
+    {
+        LaunchButtonsPanel.Children.Clear();
+        AddDefaultLaunchButton("Documents", Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments));
+        AddDefaultLaunchButton("Downloads", Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads"));
+        AddDefaultLaunchButton("Display settings", "ms-settings:display");
+        foreach (var shortcut in _launchShortcuts)
+            AddLaunchButton(shortcut);
+    }
+
+    private void AddDefaultLaunchButton(string label, string target)
+    {
+        var button = new Button { Content = label, Style = (Style)FindResource("IslandButton"), Margin = new Thickness(0, 0, 8, 8), Tag = target };
+        button.Click += (_, _) => OpenShortcut(target, label);
+        LaunchButtonsPanel.Children.Add(button);
+    }
+
+    private void AddLaunchButton(LaunchShortcut shortcut)
+    {
+        var button = new Button { Content = shortcut.Name, Style = (Style)FindResource("IslandButton"), Margin = new Thickness(0, 0, 8, 8), Tag = shortcut.Path, ToolTip = shortcut.Path };
+        button.Click += (_, _) => OpenShortcut(shortcut.Path, shortcut.Name);
+        LaunchButtonsPanel.Children.Add(button);
+    }
+
+    private void AddLaunchShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        var path = LaunchPathInput.Text.Trim().Trim('"');
+        if (!(File.Exists(path) || Directory.Exists(path)))
+        {
+            ControlStatusText.Text = "Choose an existing app shortcut, app file, or folder.";
+            return;
+        }
+        var extension = Path.GetExtension(path);
+        if (!Directory.Exists(path) && extension is not (".exe" or ".lnk" or ".url"))
+        {
+            ControlStatusText.Text = "Pin an app (.exe), shortcut (.lnk/.url), or folder.";
+            return;
+        }
+        var name = Directory.Exists(path) ? new DirectoryInfo(path).Name : Path.GetFileNameWithoutExtension(path);
+        if (_launchShortcuts.All(s => !string.Equals(s.Path, path, StringComparison.OrdinalIgnoreCase)))
+            _launchShortcuts.Add(new LaunchShortcut { Name = name, Path = path });
+        WriteJson(_launchPath, _launchShortcuts);
+        LaunchPathInput.Clear();
+        InitializeLaunchButtons();
+    }
+
+    private void OpenShortcut(string path, string name)
+    {
+        try { Process.Start(new ProcessStartInfo(path) { UseShellExecute = true }); }
+        catch (Exception ex) { AddAlert("Couldn’t open shortcut", $"{name}: {ex.Message}"); }
+    }
+
+    private async void Weather_Click(object sender, RoutedEventArgs e)
+    {
+        var city = WeatherCityInput.Text.Trim();
+        if (city.Length == 0)
+        {
+            WeatherResultText.Text = "Enter a city name first.";
+            return;
+        }
+        WeatherResultText.Text = "Looking up the city…";
+        try
+        {
+            var geoUrl = $"https://geocoding-api.open-meteo.com/v1/search?name={Uri.EscapeDataString(city)}&count=1&language=en&format=json";
+            using var geoDoc = JsonDocument.Parse(await Http.GetStringAsync(geoUrl));
+            if (!geoDoc.RootElement.TryGetProperty("results", out var results) || results.GetArrayLength() == 0)
+            {
+                WeatherResultText.Text = "City not found.";
+                return;
+            }
+            var place = results[0];
+            var lat = place.GetProperty("latitude").GetDouble();
+            var lon = place.GetProperty("longitude").GetDouble();
+            var placeName = place.GetProperty("name").GetString() ?? city;
+            var celsius = !new RegionInfo(CultureInfo.CurrentCulture.Name).IsMetric;
+            var unit = celsius ? "fahrenheit" : "celsius";
+            var unitMark = celsius ? "°F" : "°C";
+            var forecastUrl = $"https://api.open-meteo.com/v1/forecast?latitude={lat.ToString(CultureInfo.InvariantCulture)}&longitude={lon.ToString(CultureInfo.InvariantCulture)}&current=temperature_2m,weather_code&temperature_unit={unit}&timezone=auto";
+            using var forecastDoc = JsonDocument.Parse(await Http.GetStringAsync(forecastUrl));
+            var current = forecastDoc.RootElement.GetProperty("current");
+            var temperature = current.GetProperty("temperature_2m").GetDouble();
+            var weatherCode = current.GetProperty("weather_code").GetInt32();
+            var condition = WeatherDescription(weatherCode);
+            _settings.WeatherCity = placeName;
+            SaveSettings();
+            WeatherGlanceText.Text = $"{placeName} · {temperature:0}{unitMark} · {condition}";
+            WeatherResultText.Text = WeatherGlanceText.Text;
+        }
+        catch
+        {
+            WeatherResultText.Text = "Weather could not be reached. Try again later.";
+        }
+    }
+
+    private static string WeatherDescription(int code) => code switch
+    {
+        0 => "Clear", 1 or 2 => "Partly cloudy", 3 => "Cloudy", 45 or 48 => "Fog",
+        51 or 53 or 55 => "Drizzle", 61 or 63 or 65 => "Rain", 71 or 73 or 75 or 77 => "Snow",
+        80 or 81 or 82 => "Showers", 95 or 96 or 99 => "Thunderstorms", _ => "Current conditions"
+    };
 
     private void InitializeTrayIcon()
     {
@@ -414,6 +1181,7 @@ public partial class MainWindow : Window
             _isRunning = false;
             StartPauseButton.Content = "Start again";
             FocusStatusText.Text = "Session complete. Nice work.";
+            AddAlert("Focus session complete", "Your focus timer finished.");
         }
     }
 
@@ -440,6 +1208,11 @@ public partial class MainWindow : Window
                     : power.PowerLineStatus == System.Windows.Forms.PowerLineStatus.Online ? "· Plugged in" : "· On battery")
                 : "· Plugged in";
             BatteryProgress.Value = hasBattery ? percent ?? 0 : 100;
+            if (hasBattery && percent is <= 15 && DateTime.Now - _lastLowBatteryAlert > TimeSpan.FromHours(1))
+            {
+                _lastLowBatteryAlert = DateTime.Now;
+                AddAlert("Low battery", $"Battery is at {percent}%.");
+            }
         }
         catch
         {
@@ -509,7 +1282,17 @@ public partial class MainWindow : Window
         _focusTimer.Stop();
         _collapseTimer.Stop();
         _focusStopwatch.Stop();
+        _reminderTimer.Stop();
         SaveNoteNow();
+        SavePlanner();
+        if (_settings.CaptureClipboardText) WriteJson(_clipboardPath, _clipboardHistory);
+        WriteJson(_alertsPath, _alertHistory);
+        if (_windowSource is not null)
+        {
+            RemoveClipboardFormatListener(_windowSource.Handle);
+            _windowSource.RemoveHook(WindowMessageHook);
+            _windowSource = null;
+        }
         if (_trayIcon is not null)
         {
             _trayIcon.Visible = false;
@@ -526,12 +1309,29 @@ public partial class MainWindow : Window
             : text.Replace("\r", " ").Replace("\n", " ");
     }
 
+    [DllImport("user32.dll")] private static extern void keybd_event(byte bVk, byte bScan, uint dwFlags, UIntPtr dwExtraInfo);
+    [DllImport("user32.dll")] private static extern bool AddClipboardFormatListener(IntPtr hwnd);
+    [DllImport("user32.dll")] private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
+
+    private sealed class PlannerEntry { public Guid Id { get; set; } public string Title { get; set; } = string.Empty; public DateTime? DueAt { get; set; } public bool IsComplete { get; set; } public bool Notified { get; set; } public string? Link { get; set; } }
+    private sealed class ClipboardEntry { public string Text { get; set; } = string.Empty; public bool Pinned { get; set; } public DateTime CopiedAt { get; set; } }
+    private sealed class AlertEntry { public string Title { get; set; } = string.Empty; public string Message { get; set; } = string.Empty; public DateTime Time { get; set; } }
+    private sealed class LaunchShortcut { public string Name { get; set; } = string.Empty; public string Path { get; set; } = string.Empty; }
     private sealed class MicaSettings
     {
         public bool UseNotchStyle { get; set; } = true;
         public bool OpenOnHover { get; set; } = true;
         public bool StartHiddenToTray { get; set; }
+        public bool LaunchAtStartup { get; set; }
+        public bool CaptureClipboardText { get; set; }
+        public bool ShowNotificationContents { get; set; }
+        public bool QuietHours { get; set; } = true;
         public int AnimationMilliseconds { get; set; } = 420;
+        public string DisplayDeviceName { get; set; } = "primary";
+        public string AccentName { get; set; } = "Violet";
+        public string WeatherCity { get; set; } = string.Empty;
+        public List<string> HiddenModes { get; set; } = new();
+        public List<string> ModeOrder { get; set; } = new() { "Today", "Media", "Planner", "Focus", "Notes", "Controls", "Clipboard", "Launch", "Alerts", "Settings" };
     }
 }
 
