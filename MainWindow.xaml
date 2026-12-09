@@ -5,7 +5,8 @@
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
         Background="Transparent" Topmost="True" ShowInTaskbar="False"
         WindowStartupLocation="Manual" ShowActivated="False"
-        Loaded="Window_Loaded" MouseEnter="Window_MouseEnter" MouseLeave="Window_MouseLeave"
+        Loaded="Window_Loaded" SourceInitialized="Window_SourceInitialized" MouseEnter="Window_MouseEnter" MouseLeave="Window_MouseLeave"
+        AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop"
         KeyDown="Window_KeyDown" Closing="Window_Closing">
     <Border x:Name="Shell" Margin="0" CornerRadius="0,0,28,28" Background="#F2111217"
             BorderBrush="#32FFFFFF" BorderThickness="1">
@@ -18,13 +19,13 @@
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Grid x:Name="TopBar" Grid.Row="0" Margin="14,0" MouseLeftButtonUp="TopBar_Click">
+            <Grid x:Name="TopBar" Grid.Row="0" Margin="14,0" MouseLeftButtonUp="TopBar_Click" MouseWheel="TopBar_MouseWheel">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Border Width="8" Height="8" CornerRadius="4" Background="#B8A6FF"
+                <Border x:Name="AccentIndicator" Width="8" Height="8" CornerRadius="4" Background="#B8A6FF"
                         VerticalAlignment="Center" Margin="2,0,10,0">
                     <Border.Effect>
                         <DropShadowEffect Color="#B8A6FF" BlurRadius="12" ShadowDepth="0" Opacity="0.8" />
@@ -51,16 +52,21 @@
 
             <Grid x:Name="ExpandedPanel" Grid.Row="1" Margin="15,0,15,15" Visibility="Collapsed" Opacity="0">
                 <Grid.RowDefinitions>
-                    <RowDefinition Height="42" />
+                <RowDefinition Height="72" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <Border Background="#171920" CornerRadius="14" Padding="4">
-                    <UniformGrid Columns="5">
-                        <Button Content="TODAY" Style="{StaticResource TabButton}" Click="TodayTab_Click" />
-                        <Button Content="FOCUS" Style="{StaticResource TabButton}" Click="FocusTab_Click" />
-                        <Button Content="NOTES" Style="{StaticResource TabButton}" Click="NotesTab_Click" />
-                        <Button Content="SETTINGS" Style="{StaticResource TabButton}" Click="SettingsTab_Click" />
-                        <Button Content="ABOUT" Style="{StaticResource TabButton}" Click="AboutTab_Click" />
+                    <UniformGrid x:Name="ModeTabGrid" Columns="5" Rows="2">
+                        <Button x:Name="TodayNavButton" Content="TODAY" Tag="Today" Style="{StaticResource TabButton}" Click="TodayTab_Click" />
+                        <Button x:Name="MediaNavButton" Content="MEDIA" Tag="Media" Style="{StaticResource TabButton}" Click="MediaTab_Click" />
+                        <Button x:Name="PlannerNavButton" Content="PLANNER" Tag="Planner" Style="{StaticResource TabButton}" Click="PlannerTab_Click" />
+                        <Button x:Name="FocusNavButton" Content="FOCUS" Tag="Focus" Style="{StaticResource TabButton}" Click="FocusTab_Click" />
+                        <Button x:Name="NotesNavButton" Content="NOTES" Tag="Notes" Style="{StaticResource TabButton}" Click="NotesTab_Click" />
+                        <Button x:Name="ControlsNavButton" Content="CONTROL" Tag="Controls" Style="{StaticResource TabButton}" Click="ControlsTab_Click" />
+                        <Button x:Name="ClipboardNavButton" Content="CLIPBOARD" Tag="Clipboard" Style="{StaticResource TabButton}" Click="ClipboardTab_Click" />
+                        <Button x:Name="LaunchNavButton" Content="LAUNCH" Tag="Launch" Style="{StaticResource TabButton}" Click="LaunchTab_Click" />
+                        <Button x:Name="AlertsNavButton" Content="ALERTS" Tag="Alerts" Style="{StaticResource TabButton}" Click="AlertsTab_Click" />
+                        <Button x:Name="SettingsNavButton" Content="SETTINGS" Tag="Settings" Style="{StaticResource TabButton}" Click="SettingsTab_Click" />
                     </UniformGrid>
                 </Border>
 
@@ -76,6 +82,8 @@
                                        FontWeight="SemiBold" />
                             <TextBlock x:Name="FullDateText" Text="Wednesday, December 9" Foreground="#F4F2FA"
                                        FontSize="21" FontWeight="SemiBold" Margin="0,6,0,0" />
+                            <TextBlock x:Name="WeatherGlanceText" Text="Set a city in Settings for weather."
+                                       Foreground="#A0A2AD" FontSize="12" Margin="0,5,0,0" />
                         </StackPanel>
                         <Grid Grid.Row="1" Margin="0,0,0,11">
                             <Grid.ColumnDefinitions>
@@ -113,11 +121,103 @@
                                     <TextBlock Text="A SMALL REMINDER" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
                                     <TextBlock x:Name="ReminderPreview" Text="Write a note to keep it close." Foreground="#E9E6F1"
                                                FontSize="13" Margin="0,6,0,0" TextTrimming="CharacterEllipsis" />
+                                    <TextBlock x:Name="NextPlannerItemText" Text="No upcoming tasks yet."
+                                               Foreground="#A0A2AD" FontSize="11" Margin="0,5,0,0" />
                                 </StackPanel>
                                 <Button Grid.Column="1" Content="Open notes" Style="{StaticResource IslandButton}"
                                         VerticalAlignment="Center" Click="NotesTab_Click" />
                             </Grid>
                         </Border>
+                    </Grid>
+
+                    <Grid x:Name="MediaPanel" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Margin="4,3,0,10">
+                            <TextBlock Text="NOW PLAYING" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                            <TextBlock x:Name="MediaTitleText" Text="No active media session" Foreground="#F4F2FA"
+                                       FontSize="21" FontWeight="SemiBold" Margin="0,6,0,0" />
+                            <TextBlock x:Name="MediaArtistText" Text="Track details appear when the player shares them with Windows."
+                                       Foreground="#A0A2AD" FontSize="12" Margin="0,4,0,0" />
+                        </StackPanel>
+                        <Border Grid.Row="1" Background="#1B1D25" CornerRadius="18" Padding="20" Margin="0,0,0,12">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+                                <Border Width="112" Height="112" CornerRadius="16" Background="#29243B" Margin="0,0,20,0">
+                                    <TextBlock Text="♫" Foreground="#D7CCFF" FontSize="54" HorizontalAlignment="Center"
+                                               VerticalAlignment="Center" />
+                                </Border>
+                                <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                    <TextBlock Text="MEDIA CONTROLS" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                                    <StackPanel Orientation="Horizontal" Margin="0,18,0,0">
+                                        <Button Content="|◀" Tag="Previous" Style="{StaticResource IslandButton}" Click="MediaTransport_Click" />
+                                        <Button x:Name="MediaPlayPauseButton" Content="▶ / ❚❚" Tag="PlayPause"
+                                                Style="{StaticResource IslandButton}" Margin="8,0" Click="MediaTransport_Click" />
+                                        <Button Content="▶|" Tag="Next" Style="{StaticResource IslandButton}" Click="MediaTransport_Click" />
+                                    </StackPanel>
+                            <TextBlock x:Name="MediaSessionStatusText" Text="Controls send standard Windows media keys."
+                                               Foreground="#858895" FontSize="10" Margin="0,12,0,0" />
+                                </StackPanel>
+                            </Grid>
+                        </Border>
+                        <StackPanel Grid.Row="2" Orientation="Horizontal" HorizontalAlignment="Center">
+                            <TextBlock Text="Scroll over the notch to switch modes" Foreground="#858895" FontSize="11" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid x:Name="PlannerPanel" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.1*" />
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="1.2*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Grid.Column="0" Margin="4,2,0,0">
+                            <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                <Button Content="‹" Style="{StaticResource TabButton}" Click="PreviousMonth_Click" />
+                                <TextBlock x:Name="PlannerMonthText" Text="December 2026" Foreground="#F4F2FA"
+                                           FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center" Margin="8,0" />
+                                <Button Content="›" Style="{StaticResource TabButton}" Click="NextMonth_Click" />
+                            </StackPanel>
+                            <UniformGrid Columns="7" Margin="0,9,0,4">
+                                <TextBlock Text="M" Foreground="#858895" HorizontalAlignment="Center" />
+                                <TextBlock Text="T" Foreground="#858895" HorizontalAlignment="Center" />
+                                <TextBlock Text="W" Foreground="#858895" HorizontalAlignment="Center" />
+                                <TextBlock Text="T" Foreground="#858895" HorizontalAlignment="Center" />
+                                <TextBlock Text="F" Foreground="#858895" HorizontalAlignment="Center" />
+                                <TextBlock Text="S" Foreground="#858895" HorizontalAlignment="Center" />
+                                <TextBlock Text="S" Foreground="#858895" HorizontalAlignment="Center" />
+                            </UniformGrid>
+                            <UniformGrid x:Name="CalendarDaysGrid" Columns="7" Rows="6" />
+                            <TextBlock x:Name="SelectedDateText" Text="Select a date to see its plans."
+                                       Foreground="#A0A2AD" FontSize="11" Margin="3,8,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Margin="0,3,2,0">
+                            <TextBlock Text="TASKS &amp; EVENTS" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                            <TextBox x:Name="PlannerTitleInput" Height="36" Margin="0,8,0,0" Padding="10,7"
+                                     Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                     ToolTip="Add a task or event" />
+                            <StackPanel Orientation="Horizontal" Margin="0,7,0,0">
+                                <DatePicker x:Name="PlannerDueDatePicker" Width="150" />
+                                <TextBox x:Name="PlannerDueTimeInput" Width="74" Height="32" Padding="7,6" Margin="6,0,0,0"
+                                         Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                         ToolTip="Optional time, like 3:30 PM" />
+                                <Button Content="Add" Style="{StaticResource IslandButton}" Margin="8,0,0,0"
+                                        Click="AddPlannerItem_Click" />
+                                <Button Content="Import .ics" Style="{StaticResource IslandButton}" Margin="8,0,0,0"
+                                        Click="ImportCalendar_Click" />
+                            </StackPanel>
+                            <TextBlock x:Name="PlannerDayHeadingText" Text="Today's plans" Foreground="#F4F2FA"
+                                       FontSize="15" FontWeight="Medium" Margin="0,13,0,5" />
+                            <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl x:Name="PlannerItemsPanel" />
+                            </ScrollViewer>
+                        </StackPanel>
                     </Grid>
 
                     <Grid x:Name="FocusPanel" Visibility="Collapsed">
@@ -148,6 +248,113 @@
                         </StackPanel>
                     </Grid>
 
+                    <Grid x:Name="ControlsPanel" Visibility="Collapsed">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.2*" />
+                            <ColumnDefinition Width="18" />
+                            <ColumnDefinition Width="1*" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel Margin="4,3,0,0">
+                            <TextBlock Text="QUICK CONTROLS" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                            <TextBlock Text="Sound" Foreground="#F4F2FA" FontSize="16" FontWeight="Medium" Margin="0,8,0,4" />
+                            <StackPanel Orientation="Horizontal">
+                                <Button Content="Volume −" Tag="VolumeDown" Style="{StaticResource IslandButton}" Click="SystemControl_Click" />
+                                <Button Content="Mute" Tag="Mute" Style="{StaticResource IslandButton}" Margin="7,0" Click="SystemControl_Click" />
+                                <Button Content="Volume +" Tag="VolumeUp" Style="{StaticResource IslandButton}" Click="SystemControl_Click" />
+                            </StackPanel>
+                            <Border Background="#1B1D25" CornerRadius="14" Padding="13" Margin="0,12,0,0">
+                                <StackPanel>
+                                    <TextBlock Text="DEVICE SETTINGS" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                                    <WrapPanel Margin="0,8,0,0">
+                                        <Button Content="Display &amp; brightness" Tag="Display" Style="{StaticResource IslandButton}"
+                                                Margin="0,0,7,7" Click="SystemControl_Click" />
+                                        <Button Content="Wi-Fi" Tag="Wifi" Style="{StaticResource IslandButton}"
+                                                Margin="0,0,7,7" Click="SystemControl_Click" />
+                                        <Button Content="Bluetooth" Tag="Bluetooth" Style="{StaticResource IslandButton}"
+                                                Margin="0,0,7,7" Click="SystemControl_Click" />
+                                        <Button Content="Notifications" Tag="Notifications" Style="{StaticResource IslandButton}"
+                                                Margin="0,0,7,7" Click="SystemControl_Click" />
+                                    </WrapPanel>
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2" Margin="0,3,0,0">
+                            <TextBlock Text="CONNECTED DISPLAY" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                            <TextBlock x:Name="DisplayNameText" Text="Primary display" Foreground="#F4F2FA"
+                                       FontSize="15" FontWeight="Medium" Margin="0,7,0,0" />
+                            <TextBlock Text="Use Settings to choose a display or follow the cursor."
+                                       Foreground="#A0A2AD" FontSize="11" TextWrapping="Wrap" Margin="0,5,0,0" />
+                            <TextBlock x:Name="ControlStatusText" Text="Quick controls open Windows settings where needed."
+                                       Foreground="#858895" FontSize="10" TextWrapping="Wrap" Margin="0,12,0,0" />
+                        </StackPanel>
+                    </Grid>
+
+                    <Grid x:Name="ClipboardPanel" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Margin="4,3,0,8">
+                            <TextBlock Text="CLIPBOARD HISTORY" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                            <TextBlock Text="Recent text copies, stored only on this PC." Foreground="#F4F2FA"
+                                       FontSize="15" FontWeight="Medium" Margin="0,5,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
+                            <Button Content="Clear history" Style="{StaticResource IslandButton}" Click="ClearClipboard_Click" />
+                            <TextBox x:Name="ClipboardSearchInput" Width="220" Height="32" Padding="9,6" Margin="10,0,0,0"
+                                     Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                     ToolTip="Search saved clipboard text" TextChanged="ClipboardSearch_TextChanged" />
+                            <TextBlock x:Name="ClipboardStatusText" Text="Clipboard capture is off."
+                                       Foreground="#858895" FontSize="10" VerticalAlignment="Center" Margin="12,0,0,0" />
+                        </StackPanel>
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="ClipboardItemsPanel" />
+                        </ScrollViewer>
+                    </Grid>
+
+                    <Grid x:Name="LaunchPanel" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Margin="4,3,0,10">
+                            <TextBlock Text="QUICK LAUNCH" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                            <TextBlock Text="Open a favorite app or add a shortcut." Foreground="#F4F2FA"
+                                       FontSize="16" FontWeight="Medium" Margin="0,5,0,0" />
+                        </StackPanel>
+                        <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,9">
+                            <TextBox x:Name="LaunchPathInput" Width="410" Height="34" Padding="10,7"
+                                     Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                     ToolTip="App name or path" />
+                            <Button Content="Pin shortcut" Style="{StaticResource IslandButton}" Margin="8,0,0,0"
+                                    Click="AddLaunchShortcut_Click" />
+                        </StackPanel>
+                        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto">
+                            <WrapPanel x:Name="LaunchButtonsPanel" />
+                        </ScrollViewer>
+                    </Grid>
+
+                    <Grid x:Name="AlertsPanel" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="*" />
+                        </Grid.RowDefinitions>
+                        <StackPanel Orientation="Horizontal" Margin="4,3,0,10">
+                            <StackPanel>
+                                <TextBlock Text="ALERTS &amp; LIVE ACTIVITIES" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                                <TextBlock Text="Focus sessions, due tasks, and quick captures." Foreground="#F4F2FA"
+                                           FontSize="15" FontWeight="Medium" Margin="0,5,0,0" />
+                            </StackPanel>
+                            <Button Content="Clear" Style="{StaticResource IslandButton}" Margin="14,0,0,0"
+                                    HorizontalAlignment="Right" Click="ClearAlerts_Click" />
+                        </StackPanel>
+                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                            <ItemsControl x:Name="AlertsItemsPanel" />
+                        </ScrollViewer>
+                    </Grid>
+
                     <Grid x:Name="NotesPanel" Visibility="Collapsed">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto" />
@@ -158,6 +365,8 @@
                             <TextBlock Text="QUICK NOTE" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
                             <TextBlock Text="A thought, saved on this PC." Foreground="#F4F2FA" FontSize="16"
                                        FontWeight="Medium" Margin="0,6,0,0" />
+                            <TextBlock x:Name="DropCaptureStatusText" Text="Drop text or files onto the notch to capture them."
+                                       Foreground="#858895" FontSize="10" Margin="0,4,0,0" />
                         </StackPanel>
                         <TextBox x:Name="NoteInput" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
                                  VerticalScrollBarVisibility="Auto" MaxLength="1200" FontSize="14"
@@ -188,6 +397,18 @@
                                 <CheckBox x:Name="StartHiddenOption" Content="Start hidden in the system tray" IsChecked="False"
                                           Foreground="#EAE8F1" Margin="0,7,0,0" Checked="BehaviorSetting_Changed"
                                           Unchecked="BehaviorSetting_Changed" />
+                                <CheckBox x:Name="LaunchAtStartupOption" Content="Launch when I sign in to Windows"
+                                          Foreground="#EAE8F1" Margin="0,7,0,0" Checked="BehaviorSetting_Changed"
+                                          Unchecked="BehaviorSetting_Changed" />
+                                <CheckBox x:Name="CaptureClipboardOption" Content="Save copied text in local clipboard history (off by default)"
+                                          Foreground="#EAE8F1" Margin="0,7,0,0" Checked="BehaviorSetting_Changed"
+                                          Unchecked="BehaviorSetting_Changed" />
+                                <CheckBox x:Name="ShowNotificationContentsOption" Content="Show notification text in alerts"
+                                          Foreground="#EAE8F1" Margin="0,7,0,0" Checked="BehaviorSetting_Changed"
+                                          Unchecked="BehaviorSetting_Changed" />
+                                <CheckBox x:Name="QuietHoursOption" Content="Quiet hours: 10:00 PM–7:00 AM"
+                                          Foreground="#EAE8F1" Margin="0,7,0,0" Checked="BehaviorSetting_Changed"
+                                          Unchecked="BehaviorSetting_Changed" />
                                 <Separator Background="#343640" Margin="0,10,0,9" />
                                 <TextBlock Text="ANIMATION" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
                                 <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
@@ -200,8 +421,62 @@
                                         <ComboBoxItem Content="Quick · 220 ms" Tag="220" />
                                     </ComboBox>
                                 </StackPanel>
+                                <Separator Background="#343640" Margin="0,10,0,9" />
+                                <TextBlock Text="PERSONALIZE" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                    <TextBlock Text="Accent" Foreground="#EAE8F1" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <ComboBox x:Name="AccentOption" Width="140" SelectedIndex="0" Background="#20222A"
+                                              Foreground="#EAE8F1" BorderBrush="#343640" SelectionChanged="Accent_Changed">
+                                        <ComboBoxItem Content="Violet" Tag="Violet" />
+                                        <ComboBoxItem Content="Blue" Tag="Blue" />
+                                        <ComboBoxItem Content="Mint" Tag="Mint" />
+                                        <ComboBoxItem Content="Rose" Tag="Rose" />
+                                    </ComboBox>
+                                    <TextBlock Text="Display" Foreground="#EAE8F1" VerticalAlignment="Center" Margin="18,0,8,0" />
+                                    <ComboBox x:Name="DisplayOption" Width="180" Background="#20222A" Foreground="#EAE8F1"
+                                              BorderBrush="#343640" SelectionChanged="Display_Changed" />
+                                </StackPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                                    <TextBox x:Name="WeatherCityInput" Width="180" Height="32" Padding="9,6"
+                                             Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                             ToolTip="City name, entered manually" />
+                                    <Button Content="Get weather" Style="{StaticResource IslandButton}" Margin="8,0,0,0"
+                                            Click="Weather_Click" />
+                                    <TextBlock x:Name="WeatherResultText" Text="Weather off until you request it."
+                                               Foreground="#858895" FontSize="10" VerticalAlignment="Center" Margin="12,0,0,0" />
+                                </StackPanel>
+                                <Separator Background="#343640" Margin="0,10,0,9" />
+                                <TextBlock Text="VISIBLE MODES &amp; ORDER" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                                <WrapPanel Margin="0,5,0,0">
+                                    <CheckBox x:Name="MediaModeVisibleOption" Content="Media" Tag="Media" Foreground="#EAE8F1" Margin="0,0,14,5"
+                                              Checked="ModeVisibility_Changed" Unchecked="ModeVisibility_Changed" />
+                                    <CheckBox x:Name="PlannerModeVisibleOption" Content="Planner" Tag="Planner" Foreground="#EAE8F1" Margin="0,0,14,5"
+                                              Checked="ModeVisibility_Changed" Unchecked="ModeVisibility_Changed" />
+                                    <CheckBox x:Name="ControlsModeVisibleOption" Content="Controls" Tag="Controls" Foreground="#EAE8F1" Margin="0,0,14,5"
+                                              Checked="ModeVisibility_Changed" Unchecked="ModeVisibility_Changed" />
+                                    <CheckBox x:Name="ClipboardModeVisibleOption" Content="Clipboard" Tag="Clipboard" Foreground="#EAE8F1" Margin="0,0,14,5"
+                                              Checked="ModeVisibility_Changed" Unchecked="ModeVisibility_Changed" />
+                                    <CheckBox x:Name="LaunchModeVisibleOption" Content="Quick launch" Tag="Launch" Foreground="#EAE8F1" Margin="0,0,14,5"
+                                              Checked="ModeVisibility_Changed" Unchecked="ModeVisibility_Changed" />
+                                    <CheckBox x:Name="AlertsModeVisibleOption" Content="Alerts" Tag="Alerts" Foreground="#EAE8F1" Margin="0,0,14,5"
+                                              Checked="ModeVisibility_Changed" Unchecked="ModeVisibility_Changed" />
+                                </WrapPanel>
+                                <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
+                                    <ListBox x:Name="ModeOrderList" Width="220" Height="84" Background="#1B1D25"
+                                             Foreground="#EAE8F1" BorderBrush="#343640" />
+                                    <StackPanel Margin="8,0,0,0">
+                                        <Button Content="Move earlier" Style="{StaticResource IslandButton}"
+                                                Margin="0,0,0,6" Click="MoveModeEarlier_Click" />
+                                        <Button Content="Move later" Style="{StaticResource IslandButton}"
+                                                Click="MoveModeLater_Click" />
+                                    </StackPanel>
+                                </StackPanel>
+                                <TextBlock Text="Weather uses the city you enter. Clipboard history stays off until enabled."
+                                           Foreground="#777A86" FontSize="10" TextWrapping="Wrap" Margin="0,6,0,0" />
                                 <TextBlock x:Name="SettingsStatusText" Text="Settings are saved on this PC."
                                            Foreground="#858895" FontSize="10" Margin="0,9,0,0" />
+                                <Button Content="About Mica Notch" Style="{StaticResource IslandButton}"
+                                        HorizontalAlignment="Left" Margin="0,10,0,0" Click="AboutTab_Click" />
                             </StackPanel>
                         </ScrollViewer>
                     </Grid>
