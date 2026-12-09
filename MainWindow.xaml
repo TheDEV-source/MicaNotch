@@ -1,13 +1,13 @@
 <Window x:Class="MicaNotch.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Mica Notch" Width="270" Height="58"
+        Title="Mica Notch" Width="300" Height="58"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
         Background="Transparent" Topmost="True" ShowInTaskbar="False"
         WindowStartupLocation="Manual" ShowActivated="False"
         Loaded="Window_Loaded" MouseEnter="Window_MouseEnter" MouseLeave="Window_MouseLeave"
         KeyDown="Window_KeyDown" Closing="Window_Closing">
-    <Border x:Name="Shell" Margin="2" CornerRadius="28" Background="#F2111217"
+    <Border x:Name="Shell" Margin="0" CornerRadius="0,0,28,28" Background="#F2111217"
             BorderBrush="#32FFFFFF" BorderThickness="1">
         <Border.Effect>
             <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="8" Opacity="0.42" />
@@ -45,7 +45,7 @@
                             Padding="8,5" Margin="8,0,0,0" ToolTip="Keep open"
                             Click="Pin_Click" Visibility="Collapsed" />
                     <Button Content="×" Style="{StaticResource TabButton}" Padding="8,5" Margin="1,0,0,0"
-                            ToolTip="Close" Click="Close_Click" Visibility="Collapsed" x:Name="CloseButton" />
+                            ToolTip="Hide to system tray" Click="HideToTray_Click" Visibility="Collapsed" x:Name="CloseButton" />
                 </StackPanel>
             </Grid>
 
@@ -55,10 +55,11 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
                 <Border Background="#171920" CornerRadius="14" Padding="4">
-                    <UniformGrid Columns="4">
+                    <UniformGrid Columns="5">
                         <Button Content="TODAY" Style="{StaticResource TabButton}" Click="TodayTab_Click" />
                         <Button Content="FOCUS" Style="{StaticResource TabButton}" Click="FocusTab_Click" />
                         <Button Content="NOTES" Style="{StaticResource TabButton}" Click="NotesTab_Click" />
+                        <Button Content="SETTINGS" Style="{StaticResource TabButton}" Click="SettingsTab_Click" />
                         <Button Content="ABOUT" Style="{StaticResource TabButton}" Click="AboutTab_Click" />
                     </UniformGrid>
                 </Border>
@@ -167,6 +168,44 @@
                                    FontSize="10" Margin="4,9,0,0" />
                     </Grid>
 
+                    <Grid x:Name="SettingsPanel" Visibility="Collapsed">
+                        <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                            <StackPanel Margin="4,3,4,4">
+                                <TextBlock Text="APPEARANCE" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                                <TextBlock Text="Choose how Mica Notch sits on your screen." Foreground="#F4F2FA"
+                                           FontSize="15" FontWeight="Medium" Margin="0,5,0,7" />
+                                <StackPanel Orientation="Horizontal">
+                                    <RadioButton x:Name="NotchStyleOption" GroupName="WindowStyle" Content="Top-edge notch"
+                                                 Foreground="#EAE8F1" Margin="0,0,20,0" Checked="WindowStyle_Changed" />
+                                    <RadioButton x:Name="FloatingStyleOption" GroupName="WindowStyle" Content="Floating pill"
+                                                 Foreground="#EAE8F1" Checked="WindowStyle_Changed" />
+                                </StackPanel>
+                                <Separator Background="#343640" Margin="0,10,0,9" />
+                                <TextBlock Text="BEHAVIOR" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                                <CheckBox x:Name="OpenOnHoverOption" Content="Open when I hover over it" IsChecked="True"
+                                          Foreground="#EAE8F1" Margin="0,8,0,0" Checked="BehaviorSetting_Changed"
+                                          Unchecked="BehaviorSetting_Changed" />
+                                <CheckBox x:Name="StartHiddenOption" Content="Start hidden in the system tray" IsChecked="False"
+                                          Foreground="#EAE8F1" Margin="0,7,0,0" Checked="BehaviorSetting_Changed"
+                                          Unchecked="BehaviorSetting_Changed" />
+                                <Separator Background="#343640" Margin="0,10,0,9" />
+                                <TextBlock Text="ANIMATION" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center" Margin="0,5,0,0">
+                                    <TextBlock Text="Pacing" Foreground="#EAE8F1" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                    <ComboBox x:Name="AnimationPacingOption" Width="170" SelectedIndex="0"
+                                              Background="#20222A" Foreground="#EAE8F1" BorderBrush="#343640"
+                                              SelectionChanged="AnimationPacing_Changed">
+                                        <ComboBoxItem Content="Smooth · 420 ms" Tag="420" />
+                                        <ComboBoxItem Content="Balanced · 320 ms" Tag="320" />
+                                        <ComboBoxItem Content="Quick · 220 ms" Tag="220" />
+                                    </ComboBox>
+                                </StackPanel>
+                                <TextBlock x:Name="SettingsStatusText" Text="Settings are saved on this PC."
+                                           Foreground="#858895" FontSize="10" Margin="0,9,0,0" />
+                            </StackPanel>
+                        </ScrollViewer>
+                    </Grid>
+
                     <Grid x:Name="AboutPanel" Visibility="Collapsed">
                         <StackPanel VerticalAlignment="Center" HorizontalAlignment="Center">
                             <Border Width="44" Height="44" CornerRadius="15" Background="#29243B" HorizontalAlignment="Center">
@@ -177,7 +216,7 @@
                                        HorizontalAlignment="Center" Margin="0,12,0,0" />
                             <TextBlock Text="A small, original desktop companion." Foreground="#A0A2AD" FontSize="12"
                                        HorizontalAlignment="Center" Margin="0,5,0,0" />
-                            <TextBlock Text="Hover the pill to open · Esc to fold" Foreground="#858895" FontSize="11"
+                            <TextBlock Text="Hover to open · × hides to tray · Esc to fold" Foreground="#858895" FontSize="11"
                                        HorizontalAlignment="Center" Margin="0,13,0,0" />
                         </StackPanel>
                     </Grid>
