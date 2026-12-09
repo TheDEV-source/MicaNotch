@@ -6,7 +6,7 @@
         Background="Transparent" Topmost="True" ShowInTaskbar="False"
         WindowStartupLocation="Manual" ShowActivated="False"
         Loaded="Window_Loaded" MouseEnter="Window_MouseEnter" MouseLeave="Window_MouseLeave"
-        KeyDown="Window_KeyDown">
+        KeyDown="Window_KeyDown" Closing="Window_Closing">
     <Border x:Name="Shell" Margin="2" CornerRadius="28" Background="#F2111217"
             BorderBrush="#32FFFFFF" BorderThickness="1">
         <Border.Effect>
@@ -163,7 +163,7 @@
                                  Foreground="#EAE8F1" CaretBrush="#B8A6FF" Background="#1B1D25"
                                  BorderBrush="#252730" BorderThickness="1" Padding="14"
                                  TextChanged="NoteInput_TextChanged" />
-                        <TextBlock Grid.Row="2" Text="Saved locally in your Windows profile." Foreground="#858895"
+                        <TextBlock x:Name="NoteSaveStatusText" Grid.Row="2" Text="Saved on this PC · 0/1200 characters" Foreground="#858895"
                                    FontSize="10" Margin="4,9,0,0" />
                     </Grid>
 
