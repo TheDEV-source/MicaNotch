@@ -37,6 +37,8 @@ public partial class MainWindow : Window
     public MainWindow()
     {
         InitializeComponent();
+        LoadSettings();
+        ApplyWindowStyle();
         _clockTimer.Tick += (_, _) => UpdateClockAndBattery();
         _focusTimer.Tick += (_, _) => TickFocusTimer();
         _noteSaveTimer.Tick += (_, _) => SaveNoteNow();
@@ -50,8 +52,6 @@ public partial class MainWindow : Window
 
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
-        LoadSettings();
-        ApplyWindowStyle();
         PositionWindow(GetCollapsedWidth());
         UpdateClockAndBattery();
         LoadNote();
