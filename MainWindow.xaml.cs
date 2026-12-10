@@ -87,7 +87,6 @@ public partial class MainWindow : Window
     private void Window_Loaded(object sender, RoutedEventArgs e)
     {
         PositionWindow(GetCollapsedWidth());
-        UpdateClockAndBattery();
         LoadNote();
         NoteSaveStatusText.Text = $"Saved on this PC · {NoteInput.Text.Length}/1200 characters";
         LoadLocalData();
@@ -101,6 +100,7 @@ public partial class MainWindow : Window
             WeatherGlanceText.Text = $"Weather for {_settings.WeatherCity} · refresh in Settings";
         UpdateTimerText();
         InitializeTrayIcon();
+        UpdateClockAndBattery();
         _clockTimer.Start();
         _reminderTimer.Start();
         if (_settings.StartHiddenToTray)
@@ -313,6 +313,14 @@ public partial class MainWindow : Window
         panel.Visibility = Visibility.Visible;
     }
 
+    private Grid? GetModePanel(string name) => name switch
+    {
+        "Today" => TodayPanel, "Media" => MediaPanel, "Planner" => PlannerPanel,
+        "Focus" => FocusPanel, "Notes" => NotesPanel, "Controls" => ControlsPanel,
+        "Clipboard" => ClipboardPanel, "Launch" => LaunchPanel, "Alerts" => AlertsPanel,
+        "Settings" => SettingsPanel, _ => null
+    };
+
     private void TodayTab_Click(object sender, RoutedEventArgs e) => ShowPanel(TodayPanel);
     private void MediaTab_Click(object sender, RoutedEventArgs e) => ShowPanel(MediaPanel);
     private void PlannerTab_Click(object sender, RoutedEventArgs e)
@@ -333,8 +341,13 @@ public partial class MainWindow : Window
     {
         if (!_isExpanded)
             return;
-        var modes = new[] { TodayPanel, MediaPanel, PlannerPanel, FocusPanel, NotesPanel,
-            ControlsPanel, ClipboardPanel, LaunchPanel, AlertsPanel, SettingsPanel };
+        var modes = _settings.ModeOrder
+            .Where(name => !_settings.HiddenModes.Contains(name))
+            .Select(GetModePanel)
+            .Where(panel => panel is not null)
+            .Cast<Grid>()
+            .ToArray();
+        if (modes.Length < 2) return;
         var current = Array.FindIndex(modes, p => p.Visibility == Visibility.Visible);
         if (current < 0) current = 0;
         var next = (current + (e.Delta < 0 ? 1 : modes.Length - 1)) % modes.Length;
@@ -480,14 +493,21 @@ public partial class MainWindow : Window
         if (title.Length == 0) return;
         var date = (PlannerDueDatePicker.SelectedDate ?? _selectedPlannerDate).Date;
         var time = TimeSpan.FromHours(9);
-        if (!string.IsNullOrWhiteSpace(PlannerDueTimeInput.Text) &&
-            DateTime.TryParse(PlannerDueTimeInput.Text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var parsed))
+        if (!string.IsNullOrWhiteSpace(PlannerDueTimeInput.Text))
+        {
+            if (!DateTime.TryParse(PlannerDueTimeInput.Text, CultureInfo.CurrentCulture, DateTimeStyles.None, out var parsed))
+            {
+                PlannerStatusText.Text = "Time not recognized. Try 3:30 PM, or leave it blank.";
+                return;
+            }
             time = parsed.TimeOfDay;
-        _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = title, DueAt = date + time });
+        }
+        _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = title, DueAt = date + time, NotifyWhenDue = true });
         _plannerMonth = new DateTime(date.Year, date.Month, 1);
         _selectedPlannerDate = date;
         PlannerTitleInput.Clear();
         PlannerDueTimeInput.Clear();
+        PlannerStatusText.Text = "Saved on this PC.";
         SavePlanner();
         RefreshPlanner();
         AddAlert("Added to planner", title);
@@ -502,42 +522,112 @@ public partial class MainWindow : Window
             var summary = "Imported event";
             DateTime? due = null;
             var added = 0;
-            foreach (var line in File.ReadLines(dialog.FileName))
+            var inEvent = false;
+            foreach (var line in UnfoldCalendarLines(File.ReadLines(dialog.FileName)))
             {
-                if (line.StartsWith("SUMMARY:", StringComparison.OrdinalIgnoreCase))
-                    summary = line[8..].Replace("\\,", ",").Replace("\\n", " ");
-                else if (line.StartsWith("DTSTART", StringComparison.OrdinalIgnoreCase) && line.Contains(':'))
+                if (line.Equals("BEGIN:VEVENT", StringComparison.OrdinalIgnoreCase))
                 {
-                    var value = line[(line.IndexOf(':') + 1)..].Trim();
-                    var formats = new[] { "yyyyMMdd'T'HHmmss'Z'", "yyyyMMdd'T'HHmmss", "yyyyMMdd" };
-                    if (DateTime.TryParseExact(value, formats, CultureInfo.InvariantCulture,
-                        DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var parsed)) due = parsed.ToLocalTime();
+                    inEvent = true;
+                    summary = "Imported event";
+                    due = null;
+                    continue;
+                }
+                if (!inEvent) continue;
+                if (line.StartsWith("SUMMARY:", StringComparison.OrdinalIgnoreCase))
+                    summary = UnescapeCalendarText(line[8..]);
+                else if (line.StartsWith("DTSTART", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (TryParseCalendarStart(line, out var parsed)) due = parsed;
                 }
                 else if (line.Equals("END:VEVENT", StringComparison.OrdinalIgnoreCase))
                 {
                     if (due.HasValue)
                     {
-                        _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = summary, DueAt = due.Value });
+                        _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = summary, DueAt = due.Value, NotifyWhenDue = true });
                         added++;
                     }
-                    summary = "Imported event";
-                    due = null;
+                    inEvent = false;
                 }
             }
             SavePlanner();
             RefreshPlanner();
+            PlannerStatusText.Text = $"Imported {added} event(s).";
             AddAlert("Calendar imported", $"Added {added} event(s) from the selected file.");
         }
         catch (Exception ex)
         {
+            PlannerStatusText.Text = "Calendar import failed. Check that the file is a valid .ics calendar.";
             AddAlert("Calendar import failed", ex.Message);
         }
+    }
+
+    private static IEnumerable<string> UnfoldCalendarLines(IEnumerable<string> lines)
+    {
+        string? pending = null;
+        foreach (var rawLine in lines)
+        {
+            if (rawLine.Length > 0 && (rawLine[0] == ' ' || rawLine[0] == '\t'))
+            {
+                pending = (pending ?? string.Empty) + rawLine[1..];
+                continue;
+            }
+            if (pending is not null) yield return pending;
+            pending = rawLine.TrimEnd('\r');
+        }
+        if (pending is not null) yield return pending;
+    }
+
+    private static string UnescapeCalendarText(string value) => value
+        .Replace("\\n", " ", StringComparison.OrdinalIgnoreCase)
+        .Replace("\\,", ",", StringComparison.Ordinal)
+        .Replace("\\;", ";", StringComparison.Ordinal)
+        .Replace("\\\\", "\\", StringComparison.Ordinal);
+
+    private static bool TryParseCalendarStart(string line, out DateTime localDateTime)
+    {
+        localDateTime = default;
+        var separator = line.IndexOf(':');
+        if (separator < 0) return false;
+        var property = line[..separator].Split(';');
+        var value = line[(separator + 1)..].Trim();
+        var dateFormats = new[] { "yyyyMMdd'T'HHmmss'Z'", "yyyyMMdd'T'HHmmss", "yyyyMMdd'T'HHmm", "yyyyMMdd" };
+        if (!DateTime.TryParseExact(value, dateFormats, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed))
+            return false;
+
+        // DATE values and floating local times must not be shifted as if they were UTC.
+        if (value.Length == 8)
+        {
+            localDateTime = DateTime.SpecifyKind(parsed.Date, DateTimeKind.Local);
+            return true;
+        }
+        if (value.EndsWith('Z'))
+        {
+            localDateTime = DateTime.SpecifyKind(parsed, DateTimeKind.Utc).ToLocalTime();
+            return true;
+        }
+
+        var tzid = property.Skip(1).FirstOrDefault(part => part.StartsWith("TZID=", StringComparison.OrdinalIgnoreCase))?[5..].Trim('"');
+        if (!string.IsNullOrWhiteSpace(tzid))
+        {
+            try
+            {
+                var zone = TimeZoneInfo.FindSystemTimeZoneById(tzid);
+                localDateTime = TimeZoneInfo.ConvertTime(DateTime.SpecifyKind(parsed, DateTimeKind.Unspecified), zone, TimeZoneInfo.Local);
+                return true;
+            }
+            catch (TimeZoneNotFoundException) { }
+            catch (InvalidTimeZoneException) { }
+            catch (ArgumentException) { }
+        }
+        localDateTime = DateTime.SpecifyKind(parsed, DateTimeKind.Local);
+        return true;
     }
 
     private void CheckSmartAlerts()
     {
         var now = DateTime.Now;
-        foreach (var entry in _plannerEntries.Where(t => !t.IsComplete && !t.Notified && t.DueAt.HasValue && t.DueAt.Value <= now))
+        foreach (var entry in _plannerEntries.Where(t => !t.IsComplete && t.NotifyWhenDue && string.IsNullOrWhiteSpace(t.Link)
+                     && !t.Notified && t.DueAt.HasValue && t.DueAt.Value <= now))
         {
             entry.Notified = true;
             AddAlert("Task due", entry.Title);
@@ -593,7 +683,8 @@ public partial class MainWindow : Window
         if (ClipboardItemsPanel is null) return;
         ClipboardItemsPanel.Items.Clear();
         var query = ClipboardSearchInput?.Text?.Trim() ?? string.Empty;
-        foreach (var item in _clipboardHistory.OrderByDescending(c => c.Pinned).ThenByDescending(c => c.CopiedAt)
+        var visibleHistory = _settings.CaptureClipboardText ? _clipboardHistory : Enumerable.Empty<ClipboardEntry>();
+        foreach (var item in visibleHistory.OrderByDescending(c => c.Pinned).ThenByDescending(c => c.CopiedAt)
                      .Where(entry => entry.Text.Contains(query, StringComparison.CurrentCultureIgnoreCase)))
         {
             var row = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 3, 0, 3) };
@@ -665,7 +756,7 @@ public partial class MainWindow : Window
             foreach (var file in files.Take(10))
             {
                 var info = new FileInfo(file);
-                _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = $"Review {info.Name}", DueAt = DateTime.Today.AddHours(9), Link = file });
+                _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = $"Review {info.Name}", DueAt = DateTime.Now, Link = file, NotifyWhenDue = false });
                 captured++;
             }
             SavePlanner();
@@ -678,7 +769,8 @@ public partial class MainWindow : Window
             {
                 var title = text.Replace("\r", " ").Replace("\n", " ");
                 if (title.Length > 100) title = title[..100] + "…";
-                _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = title, DueAt = DateTime.Today.AddHours(9), Link = text.StartsWith("http", StringComparison.OrdinalIgnoreCase) ? text : null });
+                var isLink = text.StartsWith("http", StringComparison.OrdinalIgnoreCase);
+                _plannerEntries.Add(new PlannerEntry { Id = Guid.NewGuid(), Title = title, DueAt = DateTime.Now, Link = isLink ? text : null, NotifyWhenDue = false });
                 SavePlanner();
                 RefreshPlanner();
                 captured++;
@@ -767,9 +859,26 @@ public partial class MainWindow : Window
     private void ModeVisibility_Changed(object sender, RoutedEventArgs e)
     {
         if (_loadingSettings || sender is not CheckBox { Tag: string mode } check) return;
-        if (check.IsChecked == true) _settings.HiddenModes.Remove(mode);
-        else _settings.HiddenModes.Add(mode);
+        if (check.IsChecked == true) _settings.HiddenModes.RemoveAll(name => name == mode);
+        else
+        {
+            var visibleCount = _settings.ModeOrder.Count(name => !_settings.HiddenModes.Contains(name));
+            if (visibleCount <= 1)
+            {
+                _loadingSettings = true;
+                check.IsChecked = true;
+                _loadingSettings = false;
+                SettingsStatusText.Text = "Keep at least one mode visible.";
+                return;
+            }
+            if (!_settings.HiddenModes.Contains(mode)) _settings.HiddenModes.Add(mode);
+        }
         ApplyModeLayout();
+        if (check.IsChecked != true && GetModePanel(mode)?.Visibility == Visibility.Visible)
+        {
+            var nextMode = _settings.ModeOrder.First(name => !_settings.HiddenModes.Contains(name));
+            if (GetModePanel(nextMode) is { } nextPanel) ShowPanel(nextPanel);
+        }
         SaveSettings();
     }
 
@@ -811,13 +920,16 @@ public partial class MainWindow : Window
     private void UpdateClipboardCapture(bool wasEnabled, bool isEnabled)
     {
         if (wasEnabled == isEnabled) return;
-        if (isEnabled && _windowSource is not null)
-            AddClipboardFormatListener(_windowSource.Handle);
+        if (isEnabled)
+        {
+            _clipboardHistory.Clear();
+            _clipboardHistory.AddRange(ReadJson(_clipboardPath, new List<ClipboardEntry>()));
+            if (_windowSource is not null) AddClipboardFormatListener(_windowSource.Handle);
+        }
         else if (!isEnabled)
         {
             if (_windowSource is not null) RemoveClipboardFormatListener(_windowSource.Handle);
             _clipboardHistory.Clear();
-            WriteJson(_clipboardPath, new List<ClipboardEntry>());
         }
         RefreshClipboardList();
     }
@@ -895,7 +1007,10 @@ public partial class MainWindow : Window
         _loadingSettings = true;
         if (_settings.ModeOrder is null || _settings.ModeOrder.Count == 0)
             _settings.ModeOrder = new List<string> { "Today", "Media", "Planner", "Focus", "Notes", "Controls", "Clipboard", "Launch", "Alerts", "Settings" };
+        var allModes = new[] { "Today", "Media", "Planner", "Focus", "Notes", "Controls", "Clipboard", "Launch", "Alerts", "Settings" };
+        _settings.ModeOrder = _settings.ModeOrder.Where(allModes.Contains).Distinct().Concat(allModes).Distinct().ToList();
         _settings.HiddenModes ??= new List<string>();
+        _settings.HiddenModes = _settings.HiddenModes.Where(allModes.Contains).Distinct().ToList();
         _settings.DisplayDeviceName ??= "primary";
         _settings.AccentName ??= "Violet";
         _settings.WeatherCity ??= string.Empty;
@@ -914,12 +1029,16 @@ public partial class MainWindow : Window
             _ => 2
         };
         AccentOption.SelectedIndex = _settings.AccentName switch { "Blue" => 1, "Mint" => 2, "Rose" => 3, _ => 0 };
+        TodayModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Today");
         MediaModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Media");
         PlannerModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Planner");
         ControlsModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Controls");
         ClipboardModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Clipboard");
         LaunchModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Launch");
         AlertsModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Alerts");
+        FocusModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Focus");
+        NotesModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Notes");
+        SettingsModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Settings");
         ModeOrderList.Items.Clear();
         foreach (var mode in _settings.ModeOrder) ModeOrderList.Items.Add(mode);
         ApplyModeLayout();
@@ -1067,9 +1186,9 @@ public partial class MainWindow : Window
             var lat = place.GetProperty("latitude").GetDouble();
             var lon = place.GetProperty("longitude").GetDouble();
             var placeName = place.GetProperty("name").GetString() ?? city;
-            var celsius = !new RegionInfo(CultureInfo.CurrentCulture.Name).IsMetric;
-            var unit = celsius ? "fahrenheit" : "celsius";
-            var unitMark = celsius ? "°F" : "°C";
+            var isMetric = GetCurrentRegionUsesMetric();
+            var unit = isMetric ? "celsius" : "fahrenheit";
+            var unitMark = isMetric ? "°C" : "°F";
             var forecastUrl = $"https://api.open-meteo.com/v1/forecast?latitude={lat.ToString(CultureInfo.InvariantCulture)}&longitude={lon.ToString(CultureInfo.InvariantCulture)}&current=temperature_2m,weather_code&temperature_unit={unit}&timezone=auto";
             using var forecastDoc = JsonDocument.Parse(await Http.GetStringAsync(forecastUrl));
             var current = forecastDoc.RootElement.GetProperty("current");
@@ -1093,6 +1212,16 @@ public partial class MainWindow : Window
         51 or 53 or 55 => "Drizzle", 61 or 63 or 65 => "Rain", 71 or 73 or 75 or 77 => "Snow",
         80 or 81 or 82 => "Showers", 95 or 96 or 99 => "Thunderstorms", _ => "Current conditions"
     };
+
+    private static bool GetCurrentRegionUsesMetric()
+    {
+        try { return new RegionInfo(CultureInfo.CurrentCulture.Name).IsMetric; }
+        catch
+        {
+            try { return RegionInfo.CurrentRegion.IsMetric; }
+            catch { return true; }
+        }
+    }
 
     private void InitializeTrayIcon()
     {
@@ -1336,7 +1465,7 @@ public partial class MainWindow : Window
     [DllImport("user32.dll")] private static extern bool AddClipboardFormatListener(IntPtr hwnd);
     [DllImport("user32.dll")] private static extern bool RemoveClipboardFormatListener(IntPtr hwnd);
 
-    private sealed class PlannerEntry { public Guid Id { get; set; } public string Title { get; set; } = string.Empty; public DateTime? DueAt { get; set; } public bool IsComplete { get; set; } public bool Notified { get; set; } public string? Link { get; set; } }
+    private sealed class PlannerEntry { public Guid Id { get; set; } public string Title { get; set; } = string.Empty; public DateTime? DueAt { get; set; } public bool IsComplete { get; set; } public bool Notified { get; set; } public bool NotifyWhenDue { get; set; } = true; public string? Link { get; set; } }
     private sealed class ClipboardEntry { public string Text { get; set; } = string.Empty; public bool Pinned { get; set; } public DateTime CopiedAt { get; set; } }
     private sealed class AlertEntry { public string Title { get; set; } = string.Empty; public string Message { get; set; } = string.Empty; public DateTime Time { get; set; } }
     private sealed class LaunchShortcut { public string Name { get; set; } = string.Empty; public string Path { get; set; } = string.Empty; }
