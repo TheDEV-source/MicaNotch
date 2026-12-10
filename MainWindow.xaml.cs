@@ -10,6 +10,7 @@ using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using Microsoft.Win32;
 using Button = System.Windows.Controls.Button;
@@ -58,6 +59,7 @@ public partial class MainWindow : Window
     private bool _loadingNote;
     private bool _loadingSettings = true;
     private bool _noteDirty;
+    private bool _initialVisualsStarted;
     private DateTime _lastLowBatteryAlert = DateTime.MinValue;
     private HwndSource? _windowSource;
     private DateTime _plannerMonth = new(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -99,6 +101,7 @@ public partial class MainWindow : Window
         RefreshDisplayChoice();
         ShowPanel(TodayPanel);
         AboutVersionText.Text = $"Version {GetType().Assembly.GetName().Version?.ToString(3) ?? "1.3.3"}";
+        StartAmbientGlow();
         WeatherCityInput.Text = _settings.WeatherCity;
         if (_settings.WeatherCity.Length > 0)
             WeatherGlanceText.Text = $"Weather for {_settings.WeatherCity} · refresh in Settings";
@@ -178,35 +181,43 @@ public partial class MainWindow : Window
         var fromHeight = ActualHeight > 0 ? ActualHeight : Height;
         var fromLeft = Left;
         var fromOpacity = ExpandedPanel.Opacity;
-        var contentMotion = ExpandedPanel.RenderTransform as TranslateTransform;
+        var contentMotion = ExpandedPanel.RenderTransform as TransformGroup;
         if (contentMotion is null)
         {
-            contentMotion = new TranslateTransform(0, expanded ? 12 : 0);
+            contentMotion = new TransformGroup();
+            contentMotion.Children.Add(new ScaleTransform(0.985, 0.985));
+            contentMotion.Children.Add(new TranslateTransform(0, 12));
             ExpandedPanel.RenderTransform = contentMotion;
+        ExpandedPanel.RenderTransformOrigin = new System.Windows.Point(0.5, 0);
         }
-        var fromContentY = contentMotion.Y;
+        var contentScale = contentMotion.Children.OfType<ScaleTransform>().First();
+        var contentTranslation = contentMotion.Children.OfType<TranslateTransform>().First();
+        var fromContentY = contentTranslation.Y;
+        var fromScale = contentScale.ScaleX;
 
         BeginAnimation(WidthProperty, null);
         BeginAnimation(HeightProperty, null);
         BeginAnimation(LeftProperty, null);
         ExpandedPanel.BeginAnimation(OpacityProperty, null);
-        contentMotion.BeginAnimation(TranslateTransform.YProperty, null);
+        contentTranslation.BeginAnimation(TranslateTransform.YProperty, null);
+        contentScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        contentScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
 
         Width = fromWidth;
         Height = fromHeight;
         Left = fromLeft;
         ExpandedPanel.Opacity = fromOpacity;
-        contentMotion.Y = fromContentY;
+        contentTranslation.Y = fromContentY;
 
         var toWidth = expanded ? 720d : GetCollapsedWidth();
-        var toHeight = expanded ? 600d : 58d;
+        var toHeight = expanded ? 600d : 64d;
         var screen = GetTargetDisplay();
         var toLeft = screen.Bounds.Left + Math.Max(0, (screen.Bounds.Width - toWidth) / 2);
         // Scale duration to the remaining travel so reversing mid-animation stays responsive.
         var travel = Math.Max(
             Math.Abs(toWidth - fromWidth) / 420d,
-            Math.Abs(toHeight - fromHeight) / 542d);
-        var duration = TimeSpan.FromMilliseconds(_settings.AnimationMilliseconds * Math.Clamp(travel, 0.22, 1));
+            Math.Abs(toHeight - fromHeight) / 536d);
+        var duration = TimeSpan.FromMilliseconds(_settings.AnimationMilliseconds * Math.Clamp(travel, 0.32, 1));
         var easing = new CubicEase { EasingMode = EasingMode.EaseInOut };
 
         BeginAnimation(WidthProperty, new DoubleAnimation(fromWidth, toWidth, duration) { EasingFunction = easing });
@@ -219,18 +230,41 @@ public partial class MainWindow : Window
             EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
         };
         var contentY = expanded ? 0d : 12d;
-        contentMotion.BeginAnimation(TranslateTransform.YProperty,
+        contentTranslation.BeginAnimation(TranslateTransform.YProperty,
             new DoubleAnimation(fromContentY, contentY, duration)
             {
                 EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
             });
+        var scaleTarget = expanded ? 1d : 0.985d;
+        var scaleAnimation = new DoubleAnimation(fromScale, scaleTarget, duration)
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+        };
+        contentScale.BeginAnimation(ScaleTransform.ScaleXProperty, scaleAnimation);
+        contentScale.BeginAnimation(ScaleTransform.ScaleYProperty, scaleAnimation.Clone());
         if (!expanded)
             fade.Completed += (_, _) =>
             {
                 if (!_isExpanded)
                     ExpandedPanel.Visibility = Visibility.Collapsed;
             };
+        if (expanded)
+            fade.BeginTime = TimeSpan.FromMilliseconds(55);
         ExpandedPanel.BeginAnimation(OpacityProperty, fade);
+    }
+
+    private void StartAmbientGlow()
+    {
+        if (_initialVisualsStarted) return;
+        _initialVisualsStarted = true;
+        if (AccentIndicator.Effect is not DropShadowEffect glow) return;
+        var pulse = new DoubleAnimation(12, 18, TimeSpan.FromSeconds(2.6))
+        {
+            AutoReverse = true,
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
+        };
+        glow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, pulse);
     }
 
     private void Window_MouseEnter(object sender, MouseEventArgs e)
@@ -303,6 +337,7 @@ public partial class MainWindow : Window
 
     private void ShowPanel(Grid panel)
     {
+        var shouldAnimate = panel.Visibility != Visibility.Visible;
         TodayPanel.Visibility = Visibility.Collapsed;
         MediaPanel.Visibility = Visibility.Collapsed;
         PlannerPanel.Visibility = Visibility.Collapsed;
@@ -314,7 +349,30 @@ public partial class MainWindow : Window
         NotesPanel.Visibility = Visibility.Collapsed;
         SettingsPanel.Visibility = Visibility.Collapsed;
         AboutPanel.Visibility = Visibility.Collapsed;
+        if (shouldAnimate)
+        {
+            panel.BeginAnimation(OpacityProperty, null);
+            panel.Opacity = 0;
+            var transition = panel.RenderTransform as TranslateTransform ?? new TranslateTransform();
+            panel.RenderTransform = transition;
+            transition.BeginAnimation(TranslateTransform.YProperty, null);
+            transition.Y = 8;
+            panel.RenderTransformOrigin = new System.Windows.Point(0, 0);
+        }
         panel.Visibility = Visibility.Visible;
+        if (shouldAnimate)
+        {
+            var transitionTime = TimeSpan.FromMilliseconds(Math.Clamp(_settings.AnimationMilliseconds * 0.34, 130, 210));
+            panel.BeginAnimation(OpacityProperty, new DoubleAnimation(0, 1, transitionTime)
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
+            ((TranslateTransform)panel.RenderTransform).BeginAnimation(TranslateTransform.YProperty,
+                new DoubleAnimation(8, 0, transitionTime)
+                {
+                    EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+                });
+        }
         Button? selectedButton = panel == AboutPanel ? SettingsNavButton : panel switch
         {
             var p when p == TodayPanel => TodayNavButton,
@@ -1030,6 +1088,8 @@ public partial class MainWindow : Window
         Application.Current.Resources["Accent"] = color;
         Application.Current.Resources["AccentBrush"] = new SolidColorBrush(color);
         AccentIndicator.Background = new SolidColorBrush(color);
+        if (AccentIndicator.Effect is DropShadowEffect glow)
+            glow.Color = color;
     }
 
     private double GetCollapsedWidth() => _settings.UseNotchStyle ? 300d : 270d;
@@ -1039,7 +1099,7 @@ public partial class MainWindow : Window
         if (_settings.UseNotchStyle)
         {
             Shell.Margin = new Thickness(0);
-            Shell.CornerRadius = new CornerRadius(0, 0, 28, 28);
+            Shell.CornerRadius = new CornerRadius(0, 0, 30, 30);
             Shell.BorderThickness = new Thickness(1, 0, 1, 1);
         }
         else
