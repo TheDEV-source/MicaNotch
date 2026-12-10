@@ -24,6 +24,12 @@ A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mi
 - Added a custom violet Mica tray icon and the app version to About.
 - Changing notch/pill style updates the collapsed width and position immediately.
 
+## What’s new in v1.4.0
+
+- Reworked the notch into a layered glass surface with a branded accent mark, softly lit edges, and a smoother expanded card.
+- Added a gentle ambient glow, a scale-and-slide open/close reveal, and short crossfade transitions between modes.
+- Refined the dark surfaces and mode navigation while preserving the existing layout, modes, and preferences.
+
 ## What’s new in v1.3
 
 - Ten switchable modes: Today, Media, Planner, Focus, Notes, Controls, Clipboard, Launch, Alerts, and Settings.
