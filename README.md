@@ -16,6 +16,14 @@ A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mi
 - Mode visibility now covers all ten modes, prevents hiding every mode, and skips hidden modes when cycling.
 - Turning clipboard capture off pauses and hides history; use Clear history to erase its local file.
 
+## What’s new in v1.3.3
+
+- Active mode is highlighted, and keyboard focus is visible on buttons.
+- Planner controls wrap to fit the available panel width; press Enter in the title field to save an item.
+- Pin shortcuts with Enter, remove pinned shortcuts from their right-click menu, and get clearer action feedback.
+- Added a custom violet Mica tray icon and the app version to About.
+- Changing notch/pill style updates the collapsed width and position immediately.
+
 ## What’s new in v1.3
 
 - Ten switchable modes: Today, Media, Planner, Focus, Notes, Controls, Clipboard, Launch, Alerts, and Settings.
@@ -50,4 +58,3 @@ Bloom’s Island inspired the general idea of a compact notch that expands into 
 ## License
 
 This original implementation is offered under the MIT License. See [LICENSE](LICENSE).
-
