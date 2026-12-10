@@ -8,7 +8,6 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <AssemblyName>MicaNotch</AssemblyName>
     <RootNamespace>MicaNotch</RootNamespace>
-    <Version>1.3.2</Version>
+    <Version>1.3.3</Version>
   </PropertyGroup>
 </Project>
-
