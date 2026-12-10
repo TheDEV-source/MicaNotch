@@ -3,10 +3,24 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
     <Application.Resources>
-        <Color x:Key="Ink">#101116</Color>
-        <Color x:Key="Panel">#191B22</Color>
-        <Color x:Key="Muted">#9295A2</Color>
+        <Color x:Key="Ink">#0C0D12</Color>
+        <Color x:Key="Panel">#191B24</Color>
+        <Color x:Key="Muted">#9296A6</Color>
         <Color x:Key="Accent">#B8A6FF</Color>
+        <LinearGradientBrush x:Key="ShellBrush" StartPoint="0,0" EndPoint="1,1">
+            <GradientStop Color="#F822242E" Offset="0" />
+            <GradientStop Color="#F4101117" Offset="0.55" />
+            <GradientStop Color="#F71A1B24" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="SurfaceBrush" StartPoint="0,0" EndPoint="0.8,1">
+            <GradientStop Color="#F21B1D27" Offset="0" />
+            <GradientStop Color="#F0111219" Offset="1" />
+        </LinearGradientBrush>
+        <LinearGradientBrush x:Key="ShellBorderBrush" StartPoint="0,0" EndPoint="1,0">
+            <GradientStop Color="#52FFFFFF" Offset="0" />
+            <GradientStop Color="#1FFFFFFF" Offset="0.48" />
+            <GradientStop Color="#42D7CCFF" Offset="1" />
+        </LinearGradientBrush>
         <SolidColorBrush x:Key="InkBrush" Color="{StaticResource Ink}" />
         <SolidColorBrush x:Key="PanelBrush" Color="{StaticResource Panel}" />
         <SolidColorBrush x:Key="MutedBrush" Color="{StaticResource Muted}" />
@@ -14,7 +28,7 @@
         <SolidColorBrush x:Key="AccentBrush" Color="{StaticResource Accent}" />
         <Style x:Key="IslandButton" TargetType="Button">
             <Setter Property="Foreground" Value="#F4F2FA" />
-            <Setter Property="Background" Value="#20222A" />
+            <Setter Property="Background" Value="#232530" />
             <Setter Property="BorderBrush" Value="#2CFFFFFF" />
             <Setter Property="BorderThickness" Value="1" />
             <Setter Property="Padding" Value="12,7" />
@@ -36,6 +50,10 @@
                             <Trigger Property="IsPressed" Value="True">
                                 <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.78" />
                             </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter TargetName="ButtonBorder" Property="BorderBrush" Value="{StaticResource AccentBrush}" />
+                                <Setter TargetName="ButtonBorder" Property="BorderThickness" Value="1" />
+                            </Trigger>
                             <Trigger Property="IsEnabled" Value="False">
                                 <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.45" />
                             </Trigger>
@@ -52,4 +70,3 @@
         </Style>
     </Application.Resources>
 </Application>
-
