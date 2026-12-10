@@ -2,10 +2,15 @@
 
 A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mica Notch is an original project and is not affiliated with Bloom.
 
+## What’s new in v1.3.1
+
+- Smoother expand/collapse timing with ease-in/ease-out motion, matching fade and content glide, and responsive reversals.
+- Fixed a startup-time settings event that could prevent the window from appearing.
+
 ## What’s new in v1.3
 
 - Ten switchable modes: Today, Media, Planner, Focus, Notes, Controls, Clipboard, Launch, Alerts, and Settings.
-- A top-edge notch or floating-pill layout, smooth resize/position animation, hover-to-open, tray controls, and launch-at-sign-in option.
+- A top-edge notch or floating-pill layout, smoother resize/position animation, hover-to-open, tray controls, and launch-at-sign-in option.
 - Local calendar and task planner with month navigation, due times, reminders, and `.ics` import.
 - Focus timer with presets and completion alerts; current time, date, battery, optional manually requested weather, and next planner item on Today.
 - Media transport keys, volume controls, pinned app shortcuts, Windows Settings shortcuts for display, Wi-Fi, Bluetooth, and notifications.
