@@ -257,14 +257,13 @@ public partial class MainWindow : Window
     {
         if (_initialVisualsStarted) return;
         _initialVisualsStarted = true;
-        if (AccentIndicator.Effect is not DropShadowEffect glow) return;
-        var pulse = new DoubleAnimation(12, 18, TimeSpan.FromSeconds(2.6))
+        var pulse = new DoubleAnimation(0.86, 1, TimeSpan.FromSeconds(2.6))
         {
             AutoReverse = true,
             RepeatBehavior = RepeatBehavior.Forever,
             EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut }
         };
-        glow.BeginAnimation(DropShadowEffect.BlurRadiusProperty, pulse);
+        AccentIndicator.BeginAnimation(UIElement.OpacityProperty, pulse);
     }
 
     private void Window_MouseEnter(object sender, MouseEventArgs e)
@@ -953,6 +952,10 @@ public partial class MainWindow : Window
         if (_loadingSettings || AccentOption.SelectedItem is not ComboBoxItem { Tag: string tag }) return;
         _settings.AccentName = tag;
         ApplyAccent();
+        var visiblePanel = new[] { TodayPanel, MediaPanel, PlannerPanel, FocusPanel, NotesPanel,
+            ControlsPanel, ClipboardPanel, LaunchPanel, AlertsPanel, SettingsPanel, AboutPanel }
+            .FirstOrDefault(panel => panel.Visibility == Visibility.Visible);
+        if (visiblePanel is not null) ShowPanel(visiblePanel);
         SaveSettings();
     }
 
@@ -1089,7 +1092,11 @@ public partial class MainWindow : Window
         Application.Current.Resources["AccentBrush"] = new SolidColorBrush(color);
         AccentIndicator.Background = new SolidColorBrush(color);
         if (AccentIndicator.Effect is DropShadowEffect glow)
-            glow.Color = color;
+        {
+            var updatedGlow = glow.CloneCurrentValue();
+            updatedGlow.Color = color;
+            AccentIndicator.Effect = updatedGlow;
+        }
     }
 
     private double GetCollapsedWidth() => _settings.UseNotchStyle ? 300d : 270d;
