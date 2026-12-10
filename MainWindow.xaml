@@ -28,7 +28,7 @@
                 <Border x:Name="AccentIndicator" Width="25" Height="25" CornerRadius="9" Background="#B8A6FF"
                         BorderBrush="#50FFFFFF" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,10,0">
                     <Border.Effect>
-                        <DropShadowEffect x:Name="AccentGlow" Color="#B8A6FF" BlurRadius="15" ShadowDepth="0" Opacity="0.68" />
+                        <DropShadowEffect Color="#B8A6FF" BlurRadius="15" ShadowDepth="0" Opacity="0.68" />
                     </Border.Effect>
                     <TextBlock Text="m" Foreground="#17151F" FontSize="15" FontWeight="Bold"
                                HorizontalAlignment="Center" VerticalAlignment="Center" />
