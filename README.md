@@ -7,6 +7,15 @@ A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mi
 - Smoother expand/collapse timing with ease-in/ease-out motion, matching fade and content glide, and responsive reversals.
 - Fixed a startup-time settings event that could prevent the window from appearing.
 
+## What’s new in v1.3.2
+
+- Corrected weather temperature units for metric and US regions.
+- Improved `.ics` imports for all-day events, local times, time zones, folded lines, and escaped event titles.
+- Dropped items now stay as captures without producing an overdue reminder; invalid task times show a clear message.
+- Fixed the first low-battery alert being cleared during startup.
+- Mode visibility now covers all ten modes, prevents hiding every mode, and skips hidden modes when cycling.
+- Turning clipboard capture off pauses and hides history; use Clear history to erase its local file.
+
 ## What’s new in v1.3
 
 - Ten switchable modes: Today, Media, Planner, Focus, Notes, Controls, Clipboard, Launch, Alerts, and Settings.
@@ -20,7 +29,7 @@ A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mi
 
 ## Feature notes
 
-Mica Notch stores notes, planner items, settings, alerts, pinned shortcuts, and (only when enabled) clipboard text in `%LOCALAPPDATA%\MicaNotch`. Weather is requested only when you enter a city and press the weather button. Notification previews are hidden by default.
+Mica Notch stores notes, planner items, settings, alerts, pinned shortcuts, and clipboard history in `%LOCALAPPDATA%\MicaNotch`. Clipboard capture starts off; turning it off pauses capture and hides saved items, while **Clear history** erases them. Weather is requested only when you enter a city and press the weather button. Notification previews are hidden by default.
 
 Windows media keys are sent to the active media app. This version does not yet read track metadata/artwork or render an audio visualizer. Wi-Fi, Bluetooth, display/brightness, and Windows notification options open their Windows Settings pages; they are not changed directly by the app. Live activity coverage currently includes focus sessions, planner reminders, and captured items; it does not monitor downloads or file transfers. Notifications are Mica Notch’s own alert list and tray tips, not a reader for Windows notification history.
 
