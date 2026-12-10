@@ -54,7 +54,7 @@ public partial class MainWindow : Window
     private bool _isExpanded;
     private bool _isPinned;
     private bool _loadingNote;
-    private bool _loadingSettings;
+    private bool _loadingSettings = true;
     private bool _noteDirty;
     private DateTime _lastLowBatteryAlert = DateTime.MinValue;
     private HwndSource? _windowSource;
@@ -174,35 +174,52 @@ public partial class MainWindow : Window
         var fromHeight = ActualHeight > 0 ? ActualHeight : Height;
         var fromLeft = Left;
         var fromOpacity = ExpandedPanel.Opacity;
+        var contentMotion = ExpandedPanel.RenderTransform as TranslateTransform;
+        if (contentMotion is null)
+        {
+            contentMotion = new TranslateTransform(0, expanded ? 12 : 0);
+            ExpandedPanel.RenderTransform = contentMotion;
+        }
+        var fromContentY = contentMotion.Y;
 
         BeginAnimation(WidthProperty, null);
         BeginAnimation(HeightProperty, null);
         BeginAnimation(LeftProperty, null);
         ExpandedPanel.BeginAnimation(OpacityProperty, null);
+        contentMotion.BeginAnimation(TranslateTransform.YProperty, null);
 
         Width = fromWidth;
         Height = fromHeight;
         Left = fromLeft;
         ExpandedPanel.Opacity = fromOpacity;
+        contentMotion.Y = fromContentY;
 
         var toWidth = expanded ? 720d : GetCollapsedWidth();
         var toHeight = expanded ? 600d : 58d;
         var screen = GetTargetDisplay();
         var toLeft = screen.Bounds.Left + Math.Max(0, (screen.Bounds.Width - toWidth) / 2);
-        var duration = TimeSpan.FromMilliseconds(_settings.AnimationMilliseconds * (expanded ? 1 : 0.84));
-        var easing = new CubicEase { EasingMode = EasingMode.EaseOut };
+        // Scale duration to the remaining travel so reversing mid-animation stays responsive.
+        var travel = Math.Max(
+            Math.Abs(toWidth - fromWidth) / 420d,
+            Math.Abs(toHeight - fromHeight) / 542d);
+        var duration = TimeSpan.FromMilliseconds(_settings.AnimationMilliseconds * Math.Clamp(travel, 0.22, 1));
+        var easing = new CubicEase { EasingMode = EasingMode.EaseInOut };
 
         BeginAnimation(WidthProperty, new DoubleAnimation(fromWidth, toWidth, duration) { EasingFunction = easing });
         BeginAnimation(HeightProperty, new DoubleAnimation(fromHeight, toHeight, duration) { EasingFunction = easing });
         BeginAnimation(LeftProperty, new DoubleAnimation(fromLeft, toLeft, duration) { EasingFunction = easing });
 
         var targetOpacity = expanded ? 1d : 0d;
-        var fadeDuration = TimeSpan.FromMilliseconds(expanded ? 220 : 150);
-        var fade = new DoubleAnimation(fromOpacity, targetOpacity, fadeDuration)
+        var fade = new DoubleAnimation(fromOpacity, targetOpacity, duration)
         {
-            BeginTime = expanded ? TimeSpan.FromMilliseconds(45) : TimeSpan.Zero,
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
         };
+        var contentY = expanded ? 0d : 12d;
+        contentMotion.BeginAnimation(TranslateTransform.YProperty,
+            new DoubleAnimation(fromContentY, contentY, duration)
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseInOut }
+            });
         if (!expanded)
             fade.Completed += (_, _) =>
             {
@@ -866,9 +883,15 @@ public partial class MainWindow : Window
             _settings = new MicaSettings();
         }
 
-        _settings.AnimationMilliseconds = _settings.AnimationMilliseconds is 220 or 320 or 420
-            ? _settings.AnimationMilliseconds
-            : 420;
+        // Also accepts the v1.3 values (220/320/420) and upgrades them to the smoother presets.
+        _settings.AnimationMilliseconds = _settings.AnimationMilliseconds switch
+        {
+            220 => 340,
+            320 => 480,
+            420 => 620,
+            340 or 480 or 620 => _settings.AnimationMilliseconds,
+            _ => 620
+        };
         _loadingSettings = true;
         if (_settings.ModeOrder is null || _settings.ModeOrder.Count == 0)
             _settings.ModeOrder = new List<string> { "Today", "Media", "Planner", "Focus", "Notes", "Controls", "Clipboard", "Launch", "Alerts", "Settings" };
@@ -886,8 +909,8 @@ public partial class MainWindow : Window
         QuietHoursOption.IsChecked = _settings.QuietHours;
         AnimationPacingOption.SelectedIndex = _settings.AnimationMilliseconds switch
         {
-            420 => 0,
-            320 => 1,
+            620 => 0,
+            480 => 1,
             _ => 2
         };
         AccentOption.SelectedIndex = _settings.AccentName switch { "Blue" => 1, "Mint" => 2, "Rose" => 3, _ => 0 };
