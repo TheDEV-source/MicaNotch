@@ -30,6 +30,12 @@ A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mi
 - Added a gentle ambient glow, a scale-and-slide open/close reveal, and short crossfade transitions between modes.
 - Refined the dark surfaces and mode navigation while preserving the existing layout, modes, and preferences.
 
+## What’s new in v1.4.1
+
+- Accent changes now recolor the active mode immediately.
+- Made the ambient logo glow independent from the shadow effect so it remains smooth across WPF rendering configurations.
+- Accent color changes update the shadow from a safe effect copy.
+
 ## What’s new in v1.3
 
 - Ten switchable modes: Today, Media, Planner, Focus, Notes, Controls, Clipboard, Launch, Alerts, and Settings.
