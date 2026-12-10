@@ -1,38 +1,40 @@
 <Window x:Class="MicaNotch.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Mica Notch" Width="300" Height="58"
+        Title="Mica Notch" Width="300" Height="64"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True"
         Background="Transparent" Topmost="True" ShowInTaskbar="False"
         WindowStartupLocation="Manual" ShowActivated="False"
         Loaded="Window_Loaded" SourceInitialized="Window_SourceInitialized" MouseEnter="Window_MouseEnter" MouseLeave="Window_MouseLeave"
         AllowDrop="True" DragOver="Window_DragOver" Drop="Window_Drop"
         KeyDown="Window_KeyDown" Closing="Window_Closing">
-    <Border x:Name="Shell" Margin="0" CornerRadius="0,0,28,28" Background="#F2111217"
-            BorderBrush="#32FFFFFF" BorderThickness="1">
+    <Border x:Name="Shell" Margin="0" CornerRadius="0,0,30,30" Background="{StaticResource ShellBrush}"
+            BorderBrush="{StaticResource ShellBorderBrush}" BorderThickness="1">
         <Border.Effect>
-            <DropShadowEffect Color="#000000" BlurRadius="28" ShadowDepth="8" Opacity="0.42" />
+            <DropShadowEffect Color="#000000" BlurRadius="34" ShadowDepth="9" Opacity="0.48" />
         </Border.Effect>
         <Grid>
             <Grid.RowDefinitions>
-                <RowDefinition Height="56" />
+                <RowDefinition Height="62" />
                 <RowDefinition Height="*" />
             </Grid.RowDefinitions>
 
-            <Grid x:Name="TopBar" Grid.Row="0" Margin="14,0" MouseLeftButtonUp="TopBar_Click" MouseWheel="TopBar_MouseWheel">
+            <Grid x:Name="TopBar" Grid.Row="0" Margin="16,0" MouseLeftButtonUp="TopBar_Click" MouseWheel="TopBar_MouseWheel">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
                     <ColumnDefinition Width="Auto" />
                 </Grid.ColumnDefinitions>
-                <Border x:Name="AccentIndicator" Width="8" Height="8" CornerRadius="4" Background="#B8A6FF"
-                        VerticalAlignment="Center" Margin="2,0,10,0">
+                <Border x:Name="AccentIndicator" Width="25" Height="25" CornerRadius="9" Background="#B8A6FF"
+                        BorderBrush="#50FFFFFF" BorderThickness="1" VerticalAlignment="Center" Margin="0,0,10,0">
                     <Border.Effect>
-                        <DropShadowEffect Color="#B8A6FF" BlurRadius="12" ShadowDepth="0" Opacity="0.8" />
+                        <DropShadowEffect x:Name="AccentGlow" Color="#B8A6FF" BlurRadius="15" ShadowDepth="0" Opacity="0.68" />
                     </Border.Effect>
+                    <TextBlock Text="m" Foreground="#17151F" FontSize="15" FontWeight="Bold"
+                               HorizontalAlignment="Center" VerticalAlignment="Center" />
                 </Border>
                 <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
-                    <TextBlock x:Name="ClockText" Text="--:--" Foreground="#F5F3FA" FontSize="14"
+                    <TextBlock x:Name="ClockText" Text="--:--" Foreground="#FAF8FF" FontSize="15"
                                FontWeight="SemiBold" VerticalAlignment="Center" />
                     <TextBlock Text="  ·  " Foreground="#5D606B" FontSize="13" VerticalAlignment="Center" />
                     <TextBlock x:Name="DateText" Text="Today" Foreground="#A4A6B1" FontSize="12"
@@ -55,7 +57,10 @@
                     <RowDefinition Height="72" />
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
-                <Border Background="#171920" CornerRadius="14" Padding="4">
+                <Border Grid.RowSpan="2" Background="{StaticResource SurfaceBrush}"
+                        BorderBrush="#24FFFFFF" BorderThickness="1" CornerRadius="22"
+                        IsHitTestVisible="False" />
+                <Border Background="#181A23" BorderBrush="#28FFFFFF" BorderThickness="1" CornerRadius="16" Padding="4">
                     <UniformGrid x:Name="ModeTabGrid" Columns="5" Rows="2">
                         <Button x:Name="TodayNavButton" Content="TODAY" Tag="Today" Style="{StaticResource TabButton}" Click="TodayTab_Click" />
                         <Button x:Name="MediaNavButton" Content="MEDIA" Tag="Media" Style="{StaticResource TabButton}" Click="MediaTab_Click" />
@@ -91,7 +96,7 @@
                                 <ColumnDefinition Width="10" />
                                 <ColumnDefinition Width="*" />
                             </Grid.ColumnDefinitions>
-                            <Border Background="#1B1D25" CornerRadius="17" Padding="15,13">
+                            <Border Background="#20232D" CornerRadius="17" Padding="15,13">
                                 <StackPanel>
                                     <TextBlock Text="BATTERY" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
                                     <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
@@ -102,7 +107,7 @@
                                                  Value="0" Foreground="#B8A6FF" Background="#343640" BorderThickness="0" />
                                 </StackPanel>
                             </Border>
-                            <Border Grid.Column="2" Background="#1B1D25" CornerRadius="17" Padding="15,13">
+                            <Border Grid.Column="2" Background="#20232D" CornerRadius="17" Padding="15,13">
                                 <StackPanel>
                                     <TextBlock Text="QUICK FOCUS" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
                                     <TextBlock Text="Make a little space." Foreground="#E9E6F1" FontSize="14" FontWeight="Medium" Margin="0,8,0,9" />
@@ -111,7 +116,7 @@
                                 </StackPanel>
                             </Border>
                         </Grid>
-                        <Border Grid.Row="2" Background="#1B1D25" CornerRadius="17" Padding="15,12">
+                        <Border Grid.Row="2" Background="#20232D" CornerRadius="17" Padding="15,12">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -143,7 +148,7 @@
                             <TextBlock x:Name="MediaArtistText" Text="Track details appear when the player shares them with Windows."
                                        Foreground="#A0A2AD" FontSize="12" Margin="0,4,0,0" />
                         </StackPanel>
-                        <Border Grid.Row="1" Background="#1B1D25" CornerRadius="18" Padding="20" Margin="0,0,0,12">
+                        <Border Grid.Row="1" Background="#20232D" CornerRadius="18" Padding="20" Margin="0,0,0,12">
                             <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="Auto" />
@@ -200,13 +205,13 @@
                         <StackPanel Grid.Column="2" Margin="0,3,2,0">
                             <TextBlock Text="TASKS &amp; EVENTS" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
                             <TextBox x:Name="PlannerTitleInput" Height="36" Margin="0,8,0,0" Padding="10,7"
-                                     Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                     Background="#20232D" Foreground="#EAE8F1" BorderBrush="#343640"
                                      ToolTip="Add a task or event" KeyDown="PlannerInput_KeyDown" />
                             <WrapPanel Margin="0,7,0,0">
                                 <DatePicker x:Name="PlannerDueDatePicker" Width="150" Margin="0,0,6,6"
-                                            Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640" />
+                                            Background="#20232D" Foreground="#EAE8F1" BorderBrush="#343640" />
                                 <TextBox x:Name="PlannerDueTimeInput" Width="74" Height="32" Padding="7,6" Margin="0,0,6,6"
-                                         Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                         Background="#20232D" Foreground="#EAE8F1" BorderBrush="#343640"
                                          ToolTip="Optional time, like 3:30 PM" />
                                 <Button Content="Add" Style="{StaticResource IslandButton}" Margin="0,0,6,6"
                                         Click="AddPlannerItem_Click" />
@@ -265,7 +270,7 @@
                                 <Button Content="Mute" Tag="Mute" Style="{StaticResource IslandButton}" Margin="7,0" Click="SystemControl_Click" />
                                 <Button Content="Volume +" Tag="VolumeUp" Style="{StaticResource IslandButton}" Click="SystemControl_Click" />
                             </StackPanel>
-                            <Border Background="#1B1D25" CornerRadius="14" Padding="13" Margin="0,12,0,0">
+                            <Border Background="#20232D" CornerRadius="14" Padding="13" Margin="0,12,0,0">
                                 <StackPanel>
                                     <TextBlock Text="DEVICE SETTINGS" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
                                     <WrapPanel Margin="0,8,0,0">
@@ -306,7 +311,7 @@
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,8">
                             <Button Content="Clear history" Style="{StaticResource IslandButton}" Click="ClearClipboard_Click" />
                             <TextBox x:Name="ClipboardSearchInput" Width="220" Height="32" Padding="9,6" Margin="10,0,0,0"
-                                     Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                     Background="#20232D" Foreground="#EAE8F1" BorderBrush="#343640"
                                      ToolTip="Search saved clipboard text" TextChanged="ClipboardSearch_TextChanged" />
                             <TextBlock x:Name="ClipboardStatusText" Text="Clipboard capture is off."
                                        Foreground="#858895" FontSize="10" VerticalAlignment="Center" Margin="12,0,0,0" />
@@ -330,7 +335,7 @@
                         </StackPanel>
                         <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,0,0,9">
                             <TextBox x:Name="LaunchPathInput" Width="410" Height="34" Padding="10,7"
-                                     Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                     Background="#20232D" Foreground="#EAE8F1" BorderBrush="#343640"
                                      ToolTip="App shortcut, app file, or folder path" KeyDown="LaunchPathInput_KeyDown" />
                             <Button Content="Pin shortcut" Style="{StaticResource IslandButton}" Margin="8,0,0,0"
                                     Click="AddLaunchShortcut_Click" />
@@ -377,7 +382,7 @@
                         </StackPanel>
                         <TextBox x:Name="NoteInput" Grid.Row="1" AcceptsReturn="True" TextWrapping="Wrap"
                                  VerticalScrollBarVisibility="Auto" MaxLength="1200" FontSize="14"
-                                 Foreground="#EAE8F1" CaretBrush="#B8A6FF" Background="#1B1D25"
+                                 Foreground="#EAE8F1" CaretBrush="#B8A6FF" Background="#20232D"
                                  BorderBrush="#252730" BorderThickness="1" Padding="14"
                                  TextChanged="NoteInput_TextChanged" />
                         <TextBlock x:Name="NoteSaveStatusText" Grid.Row="2" Text="Saved on this PC · 0/1200 characters" Foreground="#858895"
@@ -445,7 +450,7 @@
                                 </StackPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
                                     <TextBox x:Name="WeatherCityInput" Width="180" Height="32" Padding="9,6"
-                                             Background="#1B1D25" Foreground="#EAE8F1" BorderBrush="#343640"
+                                             Background="#20232D" Foreground="#EAE8F1" BorderBrush="#343640"
                                              ToolTip="City name, entered manually" />
                                     <Button Content="Get weather" Style="{StaticResource IslandButton}" Margin="8,0,0,0"
                                             Click="Weather_Click" />
@@ -477,7 +482,7 @@
                                               Checked="ModeVisibility_Changed" Unchecked="ModeVisibility_Changed" />
                                 </WrapPanel>
                                 <StackPanel Orientation="Horizontal" Margin="0,6,0,0">
-                                    <ListBox x:Name="ModeOrderList" Width="220" Height="84" Background="#1B1D25"
+                                    <ListBox x:Name="ModeOrderList" Width="220" Height="84" Background="#20232D"
                                              Foreground="#EAE8F1" BorderBrush="#343640" />
                                     <StackPanel Margin="8,0,0,0">
                                         <Button Content="Move earlier" Style="{StaticResource IslandButton}"
