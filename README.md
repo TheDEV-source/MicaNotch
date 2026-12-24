@@ -2,7 +2,13 @@
 
 A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mica Notch is an original project and is not affiliated with Bloom.
 
-## What’s new in v1.5.0 beta 1
+## What’s new in v1.6.0
+
+- Promoted the media, glance, and optional Beta mode work to a stable release.
+- Polished the release identity and About version so the app, package, and GitHub tag all report v1.6.0.
+- Kept media polling single-flight and bounded artwork loading so slow players cannot pile up refreshes or load oversized cover art.
+
+## What’s new in v1.5.0
 
 - Media mode reads the active Windows media session and shows the track, artist, playback state, progress, and cover art when the player provides them.
 - Added an optional compact glance line for a running focus timer, the next planned item, or current media.
