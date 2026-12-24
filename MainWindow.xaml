@@ -113,10 +113,10 @@
                             </Border>
                             <Border Grid.Column="2" Background="#20232D" CornerRadius="17" Padding="15,13">
                                 <StackPanel>
-                                    <TextBlock Text="QUICK FOCUS" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
-                                    <TextBlock Text="Make a little space." Foreground="#E9E6F1" FontSize="14" FontWeight="Medium" Margin="0,8,0,9" />
-                                    <Button Content="Start 25 min  →" Style="{StaticResource IslandButton}" HorizontalAlignment="Left"
-                                            Padding="11,6" Click="QuickFocus_Click" />
+                                    <TextBlock x:Name="TodayActionLabel" Text="QUICK FOCUS" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
+                                    <TextBlock x:Name="TodayActionTitle" Text="Make a little space." Foreground="#E9E6F1" FontSize="14" FontWeight="Medium" Margin="0,8,0,9" />
+                                    <Button x:Name="TodayActionButton" Content="Start 25 min  →" Style="{StaticResource IslandButton}" HorizontalAlignment="Left"
+                                            Padding="11,6" Click="TodayAction_Click" />
                                 </StackPanel>
                             </Border>
                         </Grid>
@@ -446,10 +446,10 @@
                                 <CheckBox x:Name="ReducedMotionOption" Content="Reduce motion (short, simple transitions)"
                                           Foreground="#EAE8F1" Margin="0,7,0,0" Checked="BehaviorSetting_Changed"
                                           Unchecked="BehaviorSetting_Changed" />
-                                <CheckBox x:Name="BetaModeOption" Content="Beta mode: show experimental glance and controls"
+                                <CheckBox x:Name="BetaModeOption" Content="Smart glance: show useful activity in the notch"
                                           Foreground="#EAE8F1" Margin="0,7,0,0" Checked="BetaMode_Changed"
                                           Unchecked="BetaMode_Changed" />
-                                <TextBlock Text="Beta mode is optional. Experimental features may change between releases."
+                                <TextBlock Text="Shows your focus timer, next plan, or current media at a glance."
                                            Foreground="#777A86" FontSize="10" TextWrapping="Wrap" Margin="0,4,0,0" />
                                 <Separator Background="#343640" Margin="0,10,0,9" />
                                 <TextBlock Text="PERSONALIZE" Foreground="#8E91A0" FontSize="10" FontWeight="SemiBold" />
@@ -529,7 +529,7 @@
                                        HorizontalAlignment="Center" Margin="0,12,0,0" />
                             <TextBlock Text="A small, original desktop companion." Foreground="#A0A2AD" FontSize="12"
                                        HorizontalAlignment="Center" Margin="0,5,0,0" />
-                            <TextBlock x:Name="AboutVersionText" Text="Version 1.6.0" Foreground="#858895" FontSize="10"
+                            <TextBlock x:Name="AboutVersionText" Text="Version 2.0.0" Foreground="#858895" FontSize="10"
                                        HorizontalAlignment="Center" Margin="0,5,0,0" />
                             <TextBlock Text="Hover to open · × hides to tray · Esc to fold" Foreground="#858895" FontSize="11"
                                        HorizontalAlignment="Center" Margin="0,13,0,0" />
