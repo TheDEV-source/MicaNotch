@@ -106,7 +106,7 @@ public partial class MainWindow : Window
         RefreshDisplayChoice();
         ShowPanel(TodayPanel);
         AboutVersionText.Text = $"Version {GetType().Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? GetType().Assembly.GetName().Version?.ToString(3) ?? "1.5.0-beta.1"}";
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? GetType().Assembly.GetName().Version?.ToString(3) ?? "1.6.0"}";
         StartAmbientGlow();
         WeatherCityInput.Text = _settings.WeatherCity;
         if (_settings.WeatherCity.Length > 0)
