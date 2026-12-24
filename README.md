@@ -2,6 +2,14 @@
 
 A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mica Notch is an original project and is not affiliated with Bloom.
 
+## What’s new in v1.5.0 beta 1
+
+- Media mode reads the active Windows media session and shows the track, artist, playback state, progress, and cover art when the player provides them.
+- Added an optional compact glance line for a running focus timer, the next planned item, or current media.
+- Added a 760 ms motion preset and a Reduce motion setting that also disables the ambient pulse.
+- Added an opt-in Beta mode for experimental glance features. Beta builds are distributed separately as GitHub prereleases.
+- Started a separate native Rust preview in [`../MicaNotchRust`](../MicaNotchRust/README.md); it is not a replacement for this app yet.
+
 ## What’s new in v1.3.1
 
 - Smoother expand/collapse timing with ease-in/ease-out motion, matching fade and content glide, and responsive reversals.
@@ -51,7 +59,7 @@ A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mi
 
 Mica Notch stores notes, planner items, settings, alerts, pinned shortcuts, and clipboard history in `%LOCALAPPDATA%\MicaNotch`. Clipboard capture starts off; turning it off pauses capture and hides saved items, while **Clear history** erases them. Weather is requested only when you enter a city and press the weather button. Notification previews are hidden by default.
 
-Windows media keys are sent to the active media app. This version does not yet read track metadata/artwork or render an audio visualizer. Wi-Fi, Bluetooth, display/brightness, and Windows notification options open their Windows Settings pages; they are not changed directly by the app. Live activity coverage currently includes focus sessions, planner reminders, and captured items; it does not monitor downloads or file transfers. Notifications are Mica Notch’s own alert list and tray tips, not a reader for Windows notification history.
+Media details depend on the player publishing them to Windows. Media transport buttons send standard Windows media keys. Wi-Fi, Bluetooth, display/brightness, and Windows notification options open their Windows Settings pages; they are not changed directly by the app. Live activity coverage currently includes focus sessions, planner reminders, and captured items; it does not monitor downloads or file transfers. Notifications are Mica Notch’s own alert list and tray tips, not a reader for Windows notification history.
 
 ## Build
 
@@ -61,7 +69,7 @@ Requires Windows and the .NET 8 SDK with the Windows Desktop runtime.
 dotnet build .\MicaNotch.csproj -c Release
 ```
 
-The included `NuGet.Config` clears package sources because the project has no external NuGet dependencies. The app is framework-dependent; install the .NET 8 Windows Desktop Runtime if Windows says it is missing. Settings and local content are stored in `%LOCALAPPDATA%\MicaNotch`.
+The project targets the Windows 10.0.19041 API contract for Windows media integration. Restore Windows SDK references from nuget.org before building. The app is framework-dependent; install the .NET 8 Windows Desktop Runtime if Windows says it is missing. Settings and local content are stored in `%LOCALAPPDATA%\MicaNotch`.
 
 ## Inspiration
 
@@ -70,3 +78,4 @@ Bloom’s Island inspired the general idea of a compact notch that expands into 
 ## License
 
 This original implementation is offered under the MIT License. See [LICENSE](LICENSE).
+
