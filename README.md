@@ -2,11 +2,15 @@
 
 A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mica Notch is an original project and is not affiliated with Bloom.
 
+## What’s new in v2.0.0
+
+- The Today dashboard now adapts its main action to what is happening: an active focus session, current media, the next planned item, or a one-click focus start.
+- Smart glance is now presented as a useful optional feature instead of an experimental Beta setting. Existing preferences are preserved during the upgrade.
+- The About screen and app package now identify this major release as v2.0.0.
+
 ## What’s new in v1.6.0
 
-- Promoted the media, glance, and optional Beta mode work to a stable release.
-- Polished the release identity and About version so the app, package, and GitHub tag all report v1.6.0.
-- Kept media polling single-flight and bounded artwork loading so slow players cannot pile up refreshes or load oversized cover art.
+- Promoted media and glance improvements from the 1.5 beta into a stable release.
 
 ## What’s new in v1.5.0
 
