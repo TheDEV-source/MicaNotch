@@ -106,7 +106,7 @@ public partial class MainWindow : Window
         RefreshDisplayChoice();
         ShowPanel(TodayPanel);
         AboutVersionText.Text = $"Version {GetType().Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? GetType().Assembly.GetName().Version?.ToString(3) ?? "1.6.0"}";
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? GetType().Assembly.GetName().Version?.ToString(3) ?? "2.0.0"}";
         StartAmbientGlow();
         WeatherCityInput.Text = _settings.WeatherCity;
         if (_settings.WeatherCity.Length > 0)
@@ -1248,6 +1248,18 @@ public partial class MainWindow : Window
     private void QuickFocus_Click(object sender, RoutedEventArgs e)
         => StartQuickFocus();
 
+    private void TodayAction_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isRunning)
+            ShowPanel(FocusPanel);
+        else if (MediaTitleText.Text != "No active media session")
+            ShowPanel(MediaPanel);
+        else if (_plannerEntries.Any(item => !item.IsComplete && item.DueAt is not null))
+            ShowPanel(PlannerPanel);
+        else
+            StartQuickFocus();
+    }
+
     private void StartQuickFocus()
     {
         _selectedMinutes = 25;
@@ -1625,23 +1637,37 @@ public partial class MainWindow : Window
 
     private void UpdateGlance()
     {
-        if (!_settings.BetaMode) return;
-        if (_isRunning)
-        {
-            GlanceText.Text = $"Focus · {_secondsRemaining / 60:00}:{_secondsRemaining % 60:00}";
-            return;
-        }
         var next = _plannerEntries.Where(item => !item.IsComplete && item.DueAt is not null)
             .OrderBy(item => item.DueAt).FirstOrDefault();
-        if (next?.DueAt is DateTime due)
+        if (_isRunning)
+        {
+            TodayActionLabel.Text = "FOCUS SESSION";
+            TodayActionTitle.Text = $"{_secondsRemaining / 60:00}:{_secondsRemaining % 60:00} remaining";
+            TodayActionButton.Content = "Open focus  →";
+            if (_settings.BetaMode) GlanceText.Text = $"Focus · {_secondsRemaining / 60:00}:{_secondsRemaining % 60:00}";
+        }
+        else if (MediaTitleText.Text != "No active media session")
+        {
+            TodayActionLabel.Text = "NOW PLAYING";
+            TodayActionTitle.Text = MediaTitleText.Text;
+            TodayActionButton.Content = "Open media  →";
+            if (_settings.BetaMode) GlanceText.Text = $"{MediaSessionStatusText.Text} · {MediaTitleText.Text}";
+        }
+        else if (next?.DueAt is DateTime due)
         {
             var when = due.Date == DateTime.Today ? due.ToString("t") : due.ToString("ddd, t");
-            GlanceText.Text = $"Next · {next.Title} · {when}";
-            return;
+            TodayActionLabel.Text = "UP NEXT";
+            TodayActionTitle.Text = next.Title;
+            TodayActionButton.Content = $"Open planner · {when}  →";
+            if (_settings.BetaMode) GlanceText.Text = $"Next · {next.Title} · {when}";
         }
-        GlanceText.Text = MediaTitleText.Text != "No active media session"
-            ? $"{MediaSessionStatusText.Text} · {MediaTitleText.Text}"
-            : "Ready · no upcoming tasks";
+        else
+        {
+            TodayActionLabel.Text = "QUICK FOCUS";
+            TodayActionTitle.Text = "Make a little space.";
+            TodayActionButton.Content = "Start 25 min  →";
+            if (_settings.BetaMode) GlanceText.Text = "Ready · no upcoming tasks";
+        }
     }
 
     private async Task RefreshMediaSessionAsync()
