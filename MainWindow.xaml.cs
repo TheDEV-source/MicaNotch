@@ -12,6 +12,7 @@ using System.Windows.Media;
 using System.Windows.Media.Animation;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
+using System.Windows.Media.Imaging;
 using Microsoft.Win32;
 using Button = System.Windows.Controls.Button;
 using CheckBox = System.Windows.Controls.CheckBox;
@@ -39,6 +40,7 @@ public partial class MainWindow : Window
     private readonly DispatcherTimer _collapseTimer = new() { Interval = TimeSpan.FromMilliseconds(650) };
     private readonly DispatcherTimer _noteSaveTimer = new() { Interval = TimeSpan.FromMilliseconds(450) };
     private readonly DispatcherTimer _reminderTimer = new() { Interval = TimeSpan.FromSeconds(30) };
+    private readonly DispatcherTimer _mediaTimer = new() { Interval = TimeSpan.FromSeconds(2) };
     private readonly Stopwatch _focusStopwatch = new();
     private readonly string _settingsPath = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "MicaNotch", "settings.json");
@@ -60,6 +62,8 @@ public partial class MainWindow : Window
     private bool _loadingSettings = true;
     private bool _noteDirty;
     private bool _initialVisualsStarted;
+    private bool _mediaRefreshInProgress;
+    private string _mediaArtworkKey = string.Empty;
     private DateTime _lastLowBatteryAlert = DateTime.MinValue;
     private HwndSource? _windowSource;
     private DateTime _plannerMonth = new(DateTime.Today.Year, DateTime.Today.Month, 1);
@@ -80,6 +84,7 @@ public partial class MainWindow : Window
         _focusTimer.Tick += (_, _) => TickFocusTimer();
         _noteSaveTimer.Tick += (_, _) => SaveNoteNow();
         _reminderTimer.Tick += (_, _) => CheckSmartAlerts();
+        _mediaTimer.Tick += async (_, _) => await RefreshMediaSessionAsync();
         _collapseTimer.Tick += (_, _) =>
         {
             _collapseTimer.Stop();
@@ -100,7 +105,8 @@ public partial class MainWindow : Window
         RefreshAlertsList();
         RefreshDisplayChoice();
         ShowPanel(TodayPanel);
-        AboutVersionText.Text = $"Version {GetType().Assembly.GetName().Version?.ToString(3) ?? "1.3.3"}";
+        AboutVersionText.Text = $"Version {GetType().Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? GetType().Assembly.GetName().Version?.ToString(3) ?? "1.5.0-beta.1"}";
         StartAmbientGlow();
         WeatherCityInput.Text = _settings.WeatherCity;
         if (_settings.WeatherCity.Length > 0)
@@ -110,6 +116,7 @@ public partial class MainWindow : Window
         UpdateClockAndBattery();
         _clockTimer.Start();
         _reminderTimer.Start();
+        _mediaTimer.Start();
         if (_settings.StartHiddenToTray)
             Hide();
     }
@@ -148,10 +155,13 @@ public partial class MainWindow : Window
         var target = GetTargetDisplay();
         var width = ActualWidth > 0 ? ActualWidth : Width;
         var left = target.Bounds.Left + Math.Max(0, (target.Bounds.Width - width) / 2);
-        BeginAnimation(LeftProperty, new DoubleAnimation(Left, left, TimeSpan.FromMilliseconds(240))
-        {
-            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
-        });
+        if (_settings.ReducedMotion)
+            Left = left;
+        else
+            BeginAnimation(LeftProperty, new DoubleAnimation(Left, left, TimeSpan.FromMilliseconds(240))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut }
+            });
         Top = target.Bounds.Top;
         DisplayNameText.Text = target.Primary ? "Primary display" : target.DeviceName;
     }
@@ -218,6 +228,24 @@ public partial class MainWindow : Window
             Math.Abs(toWidth - fromWidth) / 420d,
             Math.Abs(toHeight - fromHeight) / 536d);
         var duration = TimeSpan.FromMilliseconds(_settings.AnimationMilliseconds * Math.Clamp(travel, 0.32, 1));
+        if (_settings.ReducedMotion)
+        {
+            BeginAnimation(WidthProperty, null);
+            BeginAnimation(HeightProperty, null);
+            BeginAnimation(LeftProperty, null);
+            ExpandedPanel.BeginAnimation(OpacityProperty, null);
+            contentTranslation.BeginAnimation(TranslateTransform.YProperty, null);
+            contentScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+            contentScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+            Width = toWidth;
+            Height = toHeight;
+            Left = toLeft;
+            ExpandedPanel.Opacity = expanded ? 1 : 0;
+            contentTranslation.Y = 0;
+            contentScale.ScaleX = contentScale.ScaleY = 1;
+            if (!expanded) ExpandedPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
         var easing = new CubicEase { EasingMode = EasingMode.EaseInOut };
 
         BeginAnimation(WidthProperty, new DoubleAnimation(fromWidth, toWidth, duration) { EasingFunction = easing });
@@ -257,6 +285,11 @@ public partial class MainWindow : Window
     {
         if (_initialVisualsStarted) return;
         _initialVisualsStarted = true;
+        if (_settings.ReducedMotion)
+        {
+            AccentIndicator.Opacity = 1;
+            return;
+        }
         var pulse = new DoubleAnimation(0.86, 1, TimeSpan.FromSeconds(2.6))
         {
             AutoReverse = true,
@@ -928,6 +961,9 @@ public partial class MainWindow : Window
         _settings.LaunchAtStartup = LaunchAtStartupOption.IsChecked == true;
         _settings.ShowNotificationContents = ShowNotificationContentsOption.IsChecked == true;
         _settings.QuietHours = QuietHoursOption.IsChecked == true;
+        _settings.ReducedMotion = ReducedMotionOption.IsChecked == true;
+        _initialVisualsStarted = false;
+        StartAmbientGlow();
         var wasCapturingClipboard = _settings.CaptureClipboardText;
         _settings.CaptureClipboardText = CaptureClipboardOption.IsChecked == true;
         if (!_settings.OpenOnHover)
@@ -935,6 +971,15 @@ public partial class MainWindow : Window
         UpdateClipboardCapture(wasCapturingClipboard, _settings.CaptureClipboardText);
         SetLaunchAtStartup(_settings.LaunchAtStartup);
         RefreshAlertsList();
+        SaveSettings();
+    }
+
+    private void BetaMode_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_loadingSettings) return;
+        _settings.BetaMode = BetaModeOption.IsChecked == true;
+        GlanceText.Visibility = _settings.BetaMode ? Visibility.Visible : Visibility.Collapsed;
+        UpdateGlance();
         SaveSettings();
     }
 
@@ -1135,7 +1180,7 @@ public partial class MainWindow : Window
             220 => 340,
             320 => 480,
             420 => 620,
-            340 or 480 or 620 => _settings.AnimationMilliseconds,
+            340 or 480 or 620 or 760 => _settings.AnimationMilliseconds,
             _ => 620
         };
         _loadingSettings = true;
@@ -1159,9 +1204,13 @@ public partial class MainWindow : Window
         AnimationPacingOption.SelectedIndex = _settings.AnimationMilliseconds switch
         {
             620 => 0,
-            480 => 1,
-            _ => 2
+            760 => 1,
+            480 => 2,
+            _ => 3
         };
+        ReducedMotionOption.IsChecked = _settings.ReducedMotion;
+        BetaModeOption.IsChecked = _settings.BetaMode;
+        GlanceText.Visibility = _settings.BetaMode ? Visibility.Visible : Visibility.Collapsed;
         AccentOption.SelectedIndex = _settings.AccentName switch { "Blue" => 1, "Mint" => 2, "Rose" => 3, _ => 0 };
         TodayModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Today");
         MediaModeVisibleOption.IsChecked = !_settings.HiddenModes.Contains("Media");
@@ -1544,6 +1593,7 @@ public partial class MainWindow : Window
         ClockText.Text = now.ToString("t");
         DateText.Text = now.ToString("ddd, MMM d");
         FullDateText.Text = now.ToString("dddd, MMMM d");
+        UpdateGlance();
         try
         {
             var power = System.Windows.Forms.SystemInformation.PowerStatus;
@@ -1570,6 +1620,104 @@ public partial class MainWindow : Window
             HomeBatteryText.Text = "Unavailable";
             PowerStateText.Text = string.Empty;
             BatteryProgress.Value = 0;
+        }
+    }
+
+    private void UpdateGlance()
+    {
+        if (!_settings.BetaMode) return;
+        if (_isRunning)
+        {
+            GlanceText.Text = $"Focus · {_secondsRemaining / 60:00}:{_secondsRemaining % 60:00}";
+            return;
+        }
+        var next = _plannerEntries.Where(item => !item.IsComplete && item.DueAt is not null)
+            .OrderBy(item => item.DueAt).FirstOrDefault();
+        if (next?.DueAt is DateTime due)
+        {
+            var when = due.Date == DateTime.Today ? due.ToString("t") : due.ToString("ddd, t");
+            GlanceText.Text = $"Next · {next.Title} · {when}";
+            return;
+        }
+        GlanceText.Text = MediaTitleText.Text != "No active media session"
+            ? $"{MediaSessionStatusText.Text} · {MediaTitleText.Text}"
+            : "Ready · no upcoming tasks";
+    }
+
+    private async Task RefreshMediaSessionAsync()
+    {
+        if (_mediaRefreshInProgress) return;
+        _mediaRefreshInProgress = true;
+        try
+        {
+            var manager = await Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
+            var session = manager.GetCurrentSession();
+            if (session is null)
+            {
+                MediaTitleText.Text = "No active media session";
+                MediaArtistText.Text = "Windows media details appear here when a player is active.";
+                MediaSessionStatusText.Text = "No active session";
+                MediaProgress.Value = 0;
+                MediaArtworkImage.Source = null;
+                _mediaArtworkKey = string.Empty;
+                return;
+            }
+
+            var properties = await session.TryGetMediaPropertiesAsync();
+            MediaTitleText.Text = string.IsNullOrWhiteSpace(properties.Title) ? "Untitled track" : properties.Title;
+            MediaArtistText.Text = string.IsNullOrWhiteSpace(properties.Artist) ? properties.AlbumTitle : properties.Artist;
+            var playback = session.GetPlaybackInfo().PlaybackStatus;
+            MediaSessionStatusText.Text = playback switch
+            {
+                Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing => "Playing",
+                Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Paused => "Paused",
+                _ => "Ready"
+            };
+            MediaPlayPauseButton.Content = playback == Windows.Media.Control.GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing
+                ? "❚❚" : "▶";
+            var timeline = session.GetTimelineProperties();
+            if (timeline.EndTime.Ticks > 0)
+                MediaProgress.Value = Math.Clamp(timeline.Position.TotalSeconds / timeline.EndTime.TotalSeconds * 100, 0, 100);
+            UpdateGlance();
+
+            if (properties.Thumbnail is not null)
+            {
+                var artKey = $"{properties.Title}|{properties.Artist}|{properties.AlbumTitle}";
+                if (artKey != _mediaArtworkKey)
+                {
+                    _mediaArtworkKey = artKey;
+                    MediaArtworkImage.Source = null;
+                    using var stream = await properties.Thumbnail.OpenReadAsync();
+                    if (stream.Size is > 0 and <= 16 * 1024 * 1024)
+                    {
+                        using var reader = new Windows.Storage.Streams.DataReader(stream.GetInputStreamAt(0));
+                        await reader.LoadAsync((uint)stream.Size);
+                        var bytes = new byte[checked((int)stream.Size)];
+                        reader.ReadBytes(bytes);
+                        using var buffer = new MemoryStream(bytes);
+                        var bitmap = new BitmapImage();
+                        bitmap.BeginInit();
+                        bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                        bitmap.StreamSource = buffer;
+                        bitmap.EndInit();
+                        bitmap.Freeze();
+                        MediaArtworkImage.Source = bitmap;
+                    }
+                }
+            }
+            else
+            {
+                MediaArtworkImage.Source = null;
+                _mediaArtworkKey = string.Empty;
+            }
+        }
+        catch
+        {
+            // Some players expose transport controls but withhold media details.
+        }
+        finally
+        {
+            _mediaRefreshInProgress = false;
         }
     }
 
@@ -1679,7 +1827,9 @@ public partial class MainWindow : Window
         public bool CaptureClipboardText { get; set; }
         public bool ShowNotificationContents { get; set; }
         public bool QuietHours { get; set; } = true;
-        public int AnimationMilliseconds { get; set; } = 420;
+        public bool ReducedMotion { get; set; }
+        public bool BetaMode { get; set; }
+        public int AnimationMilliseconds { get; set; } = 620;
         public string DisplayDeviceName { get; set; } = "primary";
         public string AccentName { get; set; } = "Violet";
         public string WeatherCity { get; set; } = string.Empty;
@@ -1687,3 +1837,4 @@ public partial class MainWindow : Window
         public List<string> ModeOrder { get; set; } = new() { "Today", "Media", "Planner", "Focus", "Notes", "Controls", "Clipboard", "Launch", "Alerts", "Settings" };
     }
 }
+
