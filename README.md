@@ -2,6 +2,11 @@
 
 A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mica Notch is an original project and is not affiliated with Bloom.
 
+## What’s new in v2.1.0
+
+- The Today action card now recognizes a paused focus session and offers a one-click resume, keeping focus visible alongside media and upcoming plans.
+- Updated the app and About version to v2.1.0.
+
 ## What’s new in v2.0.0
 
 - The Today dashboard now adapts its main action to what is happening: an active focus session, current media, the next planned item, or a one-click focus start.
