@@ -56,6 +56,7 @@ public partial class MainWindow : Window
     private int _selectedMinutes = 25;
     private int _focusStartSeconds;
     private bool _isRunning;
+    private bool _focusSessionPaused;
     private bool _isExpanded;
     private bool _isPinned;
     private bool _loadingNote;
@@ -106,7 +107,7 @@ public partial class MainWindow : Window
         RefreshDisplayChoice();
         ShowPanel(TodayPanel);
         AboutVersionText.Text = $"Version {GetType().Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? GetType().Assembly.GetName().Version?.ToString(3) ?? "2.0.0"}";
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? GetType().Assembly.GetName().Version?.ToString(3) ?? "2.1.0"}";
         StartAmbientGlow();
         WeatherCityInput.Text = _settings.WeatherCity;
         if (_settings.WeatherCity.Length > 0)
@@ -1250,8 +1251,12 @@ public partial class MainWindow : Window
 
     private void TodayAction_Click(object sender, RoutedEventArgs e)
     {
-        if (_isRunning)
+        if (_isRunning || _focusSessionPaused)
+        {
             ShowPanel(FocusPanel);
+            if (_focusSessionPaused)
+                StartPause_Click(sender, e);
+        }
         else if (MediaTitleText.Text != "No active media session")
             ShowPanel(MediaPanel);
         else if (_plannerEntries.Any(item => !item.IsComplete && item.DueAt is not null))
@@ -1265,6 +1270,7 @@ public partial class MainWindow : Window
         _selectedMinutes = 25;
         _secondsRemaining = 25 * 60;
         _isRunning = true;
+        _focusSessionPaused = false;
         _focusStartSeconds = _secondsRemaining;
         _focusStopwatch.Restart();
         _focusTimer.Start();
@@ -1534,6 +1540,7 @@ public partial class MainWindow : Window
         _selectedMinutes = minutes;
         _secondsRemaining = minutes * 60;
         _isRunning = false;
+        _focusSessionPaused = false;
         _focusTimer.Stop();
         _focusStopwatch.Reset();
         _focusStartSeconds = _secondsRemaining;
@@ -1553,6 +1560,7 @@ public partial class MainWindow : Window
         _isRunning = !_isRunning;
         if (_isRunning)
         {
+            _focusSessionPaused = false;
             _focusStartSeconds = _secondsRemaining;
             _focusStopwatch.Restart();
             _focusTimer.Start();
@@ -1561,6 +1569,7 @@ public partial class MainWindow : Window
         }
         else
         {
+            _focusSessionPaused = true;
             _secondsRemaining = Math.Max(0, _focusStartSeconds - (int)Math.Ceiling(_focusStopwatch.Elapsed.TotalSeconds));
             _focusStopwatch.Stop();
             _focusTimer.Stop();
@@ -1574,6 +1583,7 @@ public partial class MainWindow : Window
         _focusTimer.Stop();
         _focusStopwatch.Reset();
         _isRunning = false;
+        _focusSessionPaused = false;
         _secondsRemaining = _selectedMinutes * 60;
         _focusStartSeconds = _secondsRemaining;
         StartPauseButton.Content = "Start session";
@@ -1590,6 +1600,7 @@ public partial class MainWindow : Window
             _focusTimer.Stop();
             _focusStopwatch.Stop();
             _isRunning = false;
+            _focusSessionPaused = false;
             StartPauseButton.Content = "Start again";
             FocusStatusText.Text = "Session complete. Nice work.";
             AddAlert("Focus session complete", "Your focus timer finished.");
@@ -1639,12 +1650,13 @@ public partial class MainWindow : Window
     {
         var next = _plannerEntries.Where(item => !item.IsComplete && item.DueAt is not null)
             .OrderBy(item => item.DueAt).FirstOrDefault();
-        if (_isRunning)
+        if (_isRunning || _focusSessionPaused)
         {
-            TodayActionLabel.Text = "FOCUS SESSION";
-            TodayActionTitle.Text = $"{_secondsRemaining / 60:00}:{_secondsRemaining % 60:00} remaining";
-            TodayActionButton.Content = "Open focus  →";
-            if (_settings.BetaMode) GlanceText.Text = $"Focus · {_secondsRemaining / 60:00}:{_secondsRemaining % 60:00}";
+            var timeLeft = $"{_secondsRemaining / 60:00}:{_secondsRemaining % 60:00}";
+            TodayActionLabel.Text = _focusSessionPaused ? "FOCUS PAUSED" : "FOCUS SESSION";
+            TodayActionTitle.Text = _focusSessionPaused ? $"Paused · {timeLeft} left" : $"{timeLeft} remaining";
+            TodayActionButton.Content = _focusSessionPaused ? "Resume focus  →" : "Open focus  →";
+            if (_settings.BetaMode) GlanceText.Text = $"{(_focusSessionPaused ? "Paused" : "Focus")} · {timeLeft}";
         }
         else if (MediaTitleText.Text != "No active media session")
         {
