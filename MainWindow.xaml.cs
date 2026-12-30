@@ -1703,7 +1703,8 @@ public partial class MainWindow : Window
 
             var properties = await session.TryGetMediaPropertiesAsync();
             MediaTitleText.Text = string.IsNullOrWhiteSpace(properties.Title) ? "Untitled track" : properties.Title;
-            MediaArtistText.Text = string.IsNullOrWhiteSpace(properties.Artist) ? properties.AlbumTitle : properties.Artist;
+            MediaArtistText.Text = !string.IsNullOrWhiteSpace(properties.Artist) ? properties.Artist
+                : !string.IsNullOrWhiteSpace(properties.AlbumTitle) ? properties.AlbumTitle : "Artist unavailable";
             var playback = session.GetPlaybackInfo().PlaybackStatus;
             MediaSessionStatusText.Text = playback switch
             {
