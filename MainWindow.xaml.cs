@@ -107,7 +107,7 @@ public partial class MainWindow : Window
         RefreshDisplayChoice();
         ShowPanel(TodayPanel);
         AboutVersionText.Text = $"Version {GetType().Assembly.GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
-            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? GetType().Assembly.GetName().Version?.ToString(3) ?? "2.1.0"}";
+            .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().FirstOrDefault()?.InformationalVersion ?? GetType().Assembly.GetName().Version?.ToString(3) ?? "2.1.2"}";
         StartAmbientGlow();
         WeatherCityInput.Text = _settings.WeatherCity;
         if (_settings.WeatherCity.Length > 0)
@@ -1686,6 +1686,7 @@ public partial class MainWindow : Window
     {
         if (_mediaRefreshInProgress) return;
         _mediaRefreshInProgress = true;
+        var mediaDetailsUpdated = false;
         try
         {
             var manager = await Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager.RequestAsync();
@@ -1717,6 +1718,7 @@ public partial class MainWindow : Window
             var timeline = session.GetTimelineProperties();
             if (timeline.EndTime.Ticks > 0)
                 MediaProgress.Value = Math.Clamp(timeline.Position.TotalSeconds / timeline.EndTime.TotalSeconds * 100, 0, 100);
+            mediaDetailsUpdated = true;
             UpdateGlance();
 
             if (properties.Thumbnail is not null)
@@ -1752,7 +1754,22 @@ public partial class MainWindow : Window
         }
         catch
         {
-            // Some players expose transport controls but withhold media details.
+            if (mediaDetailsUpdated)
+            {
+                // Cover art can fail while the track details remain valid; retry it next refresh.
+                MediaArtworkImage.Source = null;
+                _mediaArtworkKey = string.Empty;
+            }
+            else
+            {
+                MediaTitleText.Text = "No active media session";
+                MediaArtistText.Text = "Windows media details appear here when a player is active.";
+                MediaSessionStatusText.Text = "Session unavailable";
+                MediaProgress.Value = 0;
+                MediaArtworkImage.Source = null;
+                _mediaArtworkKey = string.Empty;
+                UpdateGlance();
+            }
         }
         finally
         {
