@@ -2,6 +2,11 @@
 
 A compact Windows 11 desktop companion inspired by adaptive notch interfaces. Mica Notch is an original project and is not affiliated with Bloom.
 
+## What’s new in v2.1.2
+
+- Media refresh errors no longer leave old track details on screen. A cover-art-only error keeps the current track and retries the artwork later.
+- Corrected the About screen’s fallback version string.
+
 ## What’s new in v2.1.1
 
 - Media shows a clear fallback when a player provides neither artist nor album information.
